@@ -1,6 +1,6 @@
 # OxyCharacter roadmap
 
-**Last updated:** 2026-11-28 (viewport posing) · **Version:** 0.0.2-alpha
+**Last updated:** 2026-11-28 (pose mirroring) · **Version:** 0.0.2-alpha
 
 Status of each milestone, what's left, and what comes next. Design and
 algorithms behind them are in [PLAN.md](PLAN.md); decisions in [adr/](adr/).
@@ -177,7 +177,8 @@ Photo-to-head fitting, cloth simulation preview, USD. (Scripting landed early as
 - **Skinning is linear blend**: elbows/shoulders pinch in extreme poses
   (corrective shapes or dual quaternions later).
 - **Posing** supports per-bone rotation offsets over presets, including
-  direct bone picking and rotation rings in the viewport. Animation clips
+  direct bone picking, rotation rings in the viewport, and left/right pose
+  mirroring. Animation clips
   and inverse kinematics are still open.
 - **Breast/cup and proportion targets** that depend on body type are not
   imported yet.

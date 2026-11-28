@@ -188,7 +188,9 @@ body and attached pieces. The optional project field stores offsets by bone
 name so older project files still load with the original preset. In Pose mode,
 viewport picking measures pointer distance to projected bone segments and
 rotation rings. A ring drag edits the same offsets as the numeric fields and
-commits to history on release.
+commits to history on release. Mirroring reflects the evaluated skeletal
+rotations across X=0 in bind space, swaps paired left/right bones, and expresses
+the result as offsets over the active preset. It leaves facial gaze separate.
 
 Original plan:
 - Joint anchors authored for the base mesh; refit on every slider change.
