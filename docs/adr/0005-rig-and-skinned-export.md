@@ -30,6 +30,14 @@
   current weight (the base then excludes them). Accessories get the nearest
   body vertex's weights.
 
+## Preview joint editing
+
+Projects can store optional per-bone XYZ rotation offsets in degrees. Offsets
+are keyed by bone name and compose in the bone frame after the preset, so
+switching presets carries the adjustments forward. Projects preserve offsets
+for bones absent from the current rig and report them when opening. The glTF
+bind-pose setting remains independent of these preview offsets.
+
 ## Verification
 
 - Unit tests: refit, aiming, skinning, weight transfer, pose solving, bundle

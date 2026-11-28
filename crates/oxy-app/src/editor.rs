@@ -52,6 +52,8 @@ pub struct Editor {
     pub body_hidden: Vec<u32>,
     /// Index into `oxy_rig::pose::PRESETS` (0 = rest pose).
     pub pose: usize,
+    pub pose_offsets: BTreeMap<String, [f32; 3]>,
+    pub selected_bone: Option<usize>,
     pub show_skeleton: bool,
     /// Posed bone segments (head, tail) for the overlay.
     pub skeleton_lines: Vec<([f32; 3], [f32; 3])>,
@@ -132,6 +134,8 @@ impl Editor {
             clothing_dirty: false,
             body_hidden: Vec::new(),
             pose: 0,
+            pose_offsets: BTreeMap::new(),
+            selected_bone: None,
             show_skeleton: false,
             skeleton_lines: Vec::new(),
             skin_mats: Vec::new(),
@@ -190,13 +194,22 @@ impl Editor {
         }
     }
 
+    pub fn set_bone_rotation(&mut self, bone: String, degrees: [f32; 3]) {
+        if degrees == [0.0; 3] {
+            self.pose_offsets.remove(&bone);
+        } else {
+            self.pose_offsets.insert(bone, degrees);
+        }
+        self.dirty = true;
+    }
+
     /// Pose the evaluated body; updates the skeleton overlay and skinning matrices.
     pub fn apply_pose(
         &mut self,
         ev: &oxy_io::Evaluated,
         normals: &[oxy_io::glam::Vec3],
     ) -> (Vec<oxy_io::glam::Vec3>, Vec<oxy_io::glam::Vec3>) {
-        use oxy_io::glam::{Mat4, Vec3};
+        use oxy_io::glam::{EulerRot, Mat4, Quat, Vec3};
         self.skeleton_lines.clear();
         self.skin_mats.clear();
         let Some(rig) = &self.asset.rig else {
@@ -204,6 +217,12 @@ impl Editor {
         };
         let bind = rig.bind_matrices(&ev.joints);
         let mut local = oxy_rig::pose::solve(rig, &bind, &oxy_rig::pose::PRESETS[self.pose]);
+        for (bone, rotation) in rig.bones.iter().zip(&mut local) {
+            if let Some(degrees) = self.pose_offsets.get(&bone.name) {
+                let [x, y, z] = degrees.map(f32::to_radians);
+                *rotation *= Quat::from_euler(EulerRot::XYZ, x, y, z);
+            }
+        }
         let gaze = self.expression.gaze;
         if gaze != [0.0, 0.0] {
             let q = oxy_io::expression::gaze_rotation(gaze);
@@ -220,7 +239,7 @@ impl Editor {
             let tail = posed[i].transform_point3(Vec3::Y * len);
             self.skeleton_lines.push((head.to_array(), tail.to_array()));
         }
-        if self.pose == 0 && gaze == [0.0, 0.0] {
+        if local.iter().all(|rotation| *rotation == Quat::IDENTITY) {
             return (ev.body.clone(), normals.to_vec());
         }
         self.skin_mats = posed

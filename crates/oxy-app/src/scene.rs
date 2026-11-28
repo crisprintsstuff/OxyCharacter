@@ -584,10 +584,19 @@ pub fn draw_skeleton(editor: Res<Editor>, mut gizmos: Gizmos) {
     if !editor.show_skeleton {
         return;
     }
-    let color = Color::srgb(1.0, 0.72, 0.2);
-    for (a, b) in &editor.skeleton_lines {
+    for (index, (a, b)) in editor.skeleton_lines.iter().enumerate() {
+        let selected = editor.selected_bone == Some(index);
+        let color = if selected {
+            Color::srgb(0.25, 0.8, 1.0)
+        } else {
+            Color::srgb(1.0, 0.72, 0.2)
+        };
         let (a, b) = (Vec3::from_array(*a), Vec3::from_array(*b));
         gizmos.line(a, b, color);
-        gizmos.sphere(Isometry3d::from_translation(a), 0.006, color);
+        gizmos.sphere(
+            Isometry3d::from_translation(a),
+            if selected { 0.012 } else { 0.006 },
+            color,
+        );
     }
 }

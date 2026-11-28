@@ -857,16 +857,68 @@ pub(crate) fn pose_properties(ui: &mut egui::Ui, ed: &mut Editor) {
             .size(11.5)
             .color(TEXT_DIM),
     );
-    ui.add_space(6.0);
-    ui.label(
-        RichText::new(
-            "The skeleton refits to every morph. Poses only affect the viewport unless you export that pose as the bind pose.",
-        )
-        .size(11.0)
-        .color(TEXT_DIM),
-    );
-    ui.add_space(6.0);
     ui.checkbox(&mut ed.show_skeleton, "Show skeleton");
+    ui.separator();
+
+    ui.label("Bone");
+    let mut selection = ed.selected_bone;
+    let current = selection
+        .and_then(|index| rig.bones.get(index))
+        .map_or("Select a bone", |bone| bone.name.as_str());
+    egui::ComboBox::from_id_salt("pose-bone")
+        .selected_text(current)
+        .height(280.0)
+        .show_ui(ui, |ui| {
+            for (index, bone) in rig.bones.iter().enumerate() {
+                ui.selectable_value(&mut selection, Some(index), &bone.name);
+            }
+        });
+    if selection != ed.selected_bone {
+        ed.selected_bone = selection;
+        ed.show_skeleton = true;
+    }
+
+    if let Some(bone) = selection.and_then(|index| rig.bones.get(index)) {
+        let name = bone.name.clone();
+        let mut degrees = ed.pose_offsets.get(&name).copied().unwrap_or_default();
+        let previous = degrees;
+        ui.label("Local rotation");
+        for (axis, angle) in ["X", "Y", "Z"].into_iter().zip(&mut degrees) {
+            ui.horizontal(|ui| {
+                ui.label(axis);
+                ui.add(
+                    egui::DragValue::new(angle)
+                        .speed(0.5)
+                        .range(-180.0..=180.0)
+                        .suffix("°"),
+                );
+            });
+        }
+        if ui
+            .add_enabled(previous != [0.0; 3], egui::Button::new("Reset bone"))
+            .clicked()
+        {
+            degrees = [0.0; 3];
+        }
+        if degrees != previous {
+            ed.set_bone_rotation(name, degrees);
+        }
+    }
+    if ui
+        .add_enabled(
+            !ed.pose_offsets.is_empty(),
+            egui::Button::new("Reset all rotations"),
+        )
+        .clicked()
+    {
+        ed.pose_offsets.clear();
+        ed.dirty = true;
+    }
+    ui.label(
+        RichText::new("Joint rotations are saved in the project. Export uses its own bind pose.")
+            .size(11.0)
+            .color(TEXT_DIM),
+    );
 }
 
 pub(crate) fn export_summary(ui: &mut egui::Ui, ed: &Editor) {

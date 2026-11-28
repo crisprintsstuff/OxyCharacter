@@ -182,6 +182,11 @@ headless imports in Blender 4.0.2 and Godot 4.7.2 (`tools/check-gltf-engines`).
 Not yet: Unity/Unreal, a reduced game skeleton
 option, corrective shapes, dual-quaternion skinning, interactive posing.
 
+The editor composes bone-local XYZ rotation offsets after the preset rotations
+and before facial gaze. Preview skinning uses the resulting hierarchy for the
+body and attached pieces. The optional project field stores offsets by bone
+name so older project files still load with the original preset.
+
 Original plan:
 - Joint anchors authored for the base mesh; refit on every slider change.
 - Skin weights, skinning in the viewport, a T/A-pose toggle and a few test poses.
