@@ -212,7 +212,8 @@ back from OxyBrush.
   with linear-blend skinning. Use **Bone** to select and highlight a joint in
   the skeleton overlay, or click a bone directly with **Show skeleton** enabled.
   Drag a colored rotation ring in the viewport or type its local X, Y and Z
-  offsets in the panel. Drag on empty space to orbit.
+  offsets in the panel. Drag on empty space to orbit. **Mirror pose** flips
+  the current body pose left to right, including preset rotations and offsets.
   Offsets layer over the selected preset, support undo and redo, and are saved
   with the project. Use **Reset bone** or **Reset all rotations** to remove
   offsets. **Export** mode has its own bind-pose setting.
