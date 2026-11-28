@@ -689,6 +689,7 @@ impl Editor {
 pub fn session_system(
     time: Res<Time>,
     state: Res<crate::ui::UiState>,
+    pose: Res<crate::viewport_pose::PoseGesture>,
     mut editor: ResMut<Editor>,
     mut window: Single<&mut Window, With<bevy::window::PrimaryWindow>>,
     mut exit: MessageWriter<AppExit>,
@@ -697,7 +698,7 @@ pub fn session_system(
         exit.write(AppExit::Success);
         return;
     }
-    if !state.pointer_busy && editor.batch_label.is_none() {
+    if !state.pointer_busy && !pose.active() && editor.batch_label.is_none() {
         editor.commit_history();
     }
     let dirty = editor.has_unsaved_changes();

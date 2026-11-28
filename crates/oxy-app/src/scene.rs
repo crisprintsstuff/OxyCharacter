@@ -315,6 +315,7 @@ pub fn update_character(
 
 /// Orbit (left drag), pan (right/middle drag), zoom (wheel) — only over the viewport.
 pub fn orbit_controls(
+    pose: Res<crate::viewport_pose::PoseGesture>,
     mut orbit: ResMut<Orbit>,
     buttons: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
@@ -325,7 +326,7 @@ pub fn orbit_controls(
     let inside = window.cursor_position().is_some_and(|c| {
         c.x >= rect.min.x && c.y >= rect.min.y && c.x <= rect.max.x && c.y <= rect.max.y
     });
-    if !inside {
+    if !inside || pose.active() {
         return;
     }
     let d = motion.delta;
