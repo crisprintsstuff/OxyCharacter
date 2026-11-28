@@ -185,7 +185,10 @@ option, corrective shapes, dual-quaternion skinning, interactive posing.
 The editor composes bone-local XYZ rotation offsets after the preset rotations
 and before facial gaze. Preview skinning uses the resulting hierarchy for the
 body and attached pieces. The optional project field stores offsets by bone
-name so older project files still load with the original preset.
+name so older project files still load with the original preset. In Pose mode,
+viewport picking measures pointer distance to projected bone segments and
+rotation rings. A ring drag edits the same offsets as the numeric fields and
+commits to history on release.
 
 Original plan:
 - Joint anchors authored for the base mesh; refit on every slider change.

@@ -23,6 +23,7 @@ mod scene;
 mod shell;
 mod theme;
 mod ui;
+mod viewport_pose;
 mod wardrobe_ui;
 
 use std::fs::File;
@@ -400,6 +401,7 @@ fn main() -> ExitCode {
         .insert_resource(editor)
         .insert_resource(CharacterHeight(1.7))
         .insert_resource(ViewportRect::default())
+        .init_resource::<viewport_pose::PoseGesture>()
         .insert_resource(UiState {
             plugins: crate::plugins::PluginState {
                 request: args.run_plugin.clone(),
@@ -437,6 +439,7 @@ fn main() -> ExitCode {
         .add_systems(
             Update,
             (
+                viewport_pose::interact,
                 scene::orbit_controls.run_if(|s: Res<UiState>| !s.pointer_busy),
                 scene::update_character,
                 scene::apply_camera,
@@ -450,6 +453,7 @@ fn main() -> ExitCode {
                 scene::sync_clothing,
                 scene::draw_floor,
                 scene::draw_skeleton,
+                viewport_pose::draw,
                 look::bake_textures,
                 look::sync_eyes,
                 automation,

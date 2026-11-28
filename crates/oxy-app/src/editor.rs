@@ -55,6 +55,8 @@ pub struct Editor {
     pub pose_offsets: BTreeMap<String, [f32; 3]>,
     pub selected_bone: Option<usize>,
     pub show_skeleton: bool,
+    /// World orientation of each posed bone, in rig order.
+    pub bone_rotations: Vec<[f32; 4]>,
     /// Posed bone segments (head, tail) for the overlay.
     pub skeleton_lines: Vec<([f32; 3], [f32; 3])>,
     /// Skinning matrices of the current pose (empty in the rest pose).
@@ -137,6 +139,7 @@ impl Editor {
             pose_offsets: BTreeMap::new(),
             selected_bone: None,
             show_skeleton: false,
+            bone_rotations: Vec::new(),
             skeleton_lines: Vec::new(),
             skin_mats: Vec::new(),
             rest_body: Vec::new(),
@@ -211,6 +214,7 @@ impl Editor {
     ) -> (Vec<oxy_io::glam::Vec3>, Vec<oxy_io::glam::Vec3>) {
         use oxy_io::glam::{EulerRot, Mat4, Quat, Vec3};
         self.skeleton_lines.clear();
+        self.bone_rotations.clear();
         self.skin_mats.clear();
         let Some(rig) = &self.asset.rig else {
             return (ev.body.clone(), normals.to_vec());
@@ -237,6 +241,8 @@ impl Editor {
             let len = ev.joints[b.head].distance(ev.joints[b.tail]);
             let head = posed[i].w_axis.truncate();
             let tail = posed[i].transform_point3(Vec3::Y * len);
+            self.bone_rotations
+                .push(Quat::from_mat4(&posed[i]).to_array());
             self.skeleton_lines.push((head.to_array(), tail.to_array()));
         }
         if local.iter().all(|rotation| *rotation == Quat::IDENTITY) {
