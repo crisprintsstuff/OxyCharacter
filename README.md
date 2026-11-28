@@ -209,8 +209,11 @@ averages of points that the morph targets move, including sculpts brought
 back from OxyBrush.
 
 - **Pose** mode: preview poses (*Rest/A-pose, T-pose, Relaxed, Wave, Stride*)
-  with linear-blend skinning, and *Show skeleton*. **Export** mode holds the
-  glTF options.
+  with linear-blend skinning. Use **Bone** to select and highlight a joint in
+  the skeleton overlay, then drag or type its local X, Y and Z rotation offsets.
+  Offsets layer over the selected preset, support undo and redo, and are saved
+  with the project. Use **Reset bone** or **Reset all rotations** to remove
+  offsets. **Export** mode has its own bind-pose setting.
 - **Export (.glb)**: skeleton + skin weights (4 per vertex), bind pose
   *Rest* or *T-pose*, sculpted morphs baked or as named **blendshapes**,
   clothing and hair fitted to the body, accessories skinned with the

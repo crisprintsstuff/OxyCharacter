@@ -4,6 +4,7 @@
 //! and accessories. Large parts sit behind an `Arc` and are only rebuilt when
 //! a cheap *content key* changes, so taking a snapshot every frame is cheap.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -27,6 +28,7 @@ pub struct DocState {
     pub params: Params,
     pub skin: [f32; 3],
     pub pose: usize,
+    pub pose_offsets: BTreeMap<String, [f32; 3]>,
     pub export: oxy_io::export::ExportOptions,
     pub material: oxy_io::material::MaterialParams,
     pub expression: oxy_io::expression::Expression,
@@ -39,6 +41,7 @@ impl PartialEq for DocState {
         self.params == o.params
             && self.skin == o.skin
             && self.pose == o.pose
+            && self.pose_offsets == o.pose_offsets
             && self.export == o.export
             && self.material == o.material
             && self.expression == o.expression
@@ -227,6 +230,7 @@ impl Editor {
             params: self.params.clone(),
             skin: self.skin,
             pose: self.pose,
+            pose_offsets: self.pose_offsets.clone(),
             export: self.export.clone(),
             material: self.material.clone(),
             expression: self.expression.clone(),
@@ -271,6 +275,7 @@ impl Editor {
             params: self.params.clone(),
             skin: self.skin,
             pose: self.pose,
+            pose_offsets: self.pose_offsets.clone(),
             export: self.export.clone(),
             material: self.material.clone(),
             expression: self.expression.clone(),
@@ -289,6 +294,7 @@ impl Editor {
         self.params = state.params.clone();
         self.skin = state.skin;
         self.pose = state.pose.min(oxy_rig::pose::PRESETS.len() - 1);
+        self.pose_offsets.clone_from(&state.pose_offsets);
         self.export = state.export.clone();
         self.material = state.material.clone();
         self.expression = state.expression.clone();
@@ -397,6 +403,7 @@ impl Editor {
         match changed.as_slice() {
             [] if a.skin != b.skin => "Skin tone".into(),
             [] if a.pose != b.pose => format!("Pose: {}", oxy_rig::pose::PRESETS[b.pose].name),
+            [] if a.pose_offsets != b.pose_offsets => "Joint rotations".into(),
             [] if a.material != b.material => "Material".into(),
             [] if a.expression.units != b.expression.units => "Expression".into(),
             [] if a.expression != b.expression => "Gaze".into(),
@@ -440,6 +447,7 @@ impl Editor {
         p.set_params(&self.asset, &snap.params);
         p.skin = snap.skin;
         p.pose = oxy_rig::pose::PRESETS[snap.pose].name.into();
+        p.pose_offsets = snap.pose_offsets;
         p.export = snap.export.clone();
         p.material = snap.material.clone();
         p.expression = snap.expression.clone();
@@ -532,6 +540,7 @@ impl Editor {
                 .iter()
                 .position(|p| p.name == project.pose)
                 .unwrap_or(0),
+            pose_offsets: project.pose_offsets.clone(),
             export: project.export.clone(),
             material: project.material.clone(),
             expression: project.expression.clone(),
@@ -563,6 +572,7 @@ impl Editor {
             params: self.asset.catalog.defaults(),
             skin: crate::editor::SKIN_TONES[2].1,
             pose: 0,
+            pose_offsets: BTreeMap::new(),
             export: oxy_io::export::ExportOptions::default(),
             material: Default::default(),
             expression: Default::default(),
@@ -815,6 +825,62 @@ mod tests {
         assert_eq!(ed.value("nose"), 0.0);
         ed.redo();
         assert_eq!(ed.value("nose"), 0.5);
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn local_pose_edit_skins_the_body_and_survives_project_round_trip() {
+        let dir = tmp("joint-rotation");
+        let mut ed = editor(&dir);
+        ed.asset.rig = Some(oxy_rig::Rig {
+            joints: [("head", 0), ("tail", 2)]
+                .into_iter()
+                .map(|(name, vertex)| oxy_rig::Joint {
+                    name: name.into(),
+                    anchor: vec![(vertex, 1.0)],
+                })
+                .collect(),
+            bones: vec![oxy_rig::Bone {
+                name: "test-bone".into(),
+                parent: None,
+                head: 0,
+                tail: 1,
+                roll_plane: None,
+            }],
+            skin: vec![
+                oxy_rig::Influence {
+                    bones: [0; 4],
+                    weights: [1.0, 0.0, 0.0, 0.0],
+                };
+                4
+            ],
+            ..Default::default()
+        });
+        ed.set_bone_rotation("test-bone".into(), [0.0, 0.0, 90.0]);
+        assert!(ed.has_unsaved_changes());
+        ed.commit_history();
+        assert_eq!(ed.session().history.undo_label(), Some("Joint rotations"));
+        ed.undo();
+        assert!(ed.pose_offsets.is_empty());
+        ed.redo();
+
+        let path = dir.join("custom-pose.oxyc");
+        assert!(ed.save_project(&path));
+        ed.new_document();
+        assert!(ed.pose_offsets.is_empty());
+        assert!(ed.open_project(&path));
+        assert_eq!(ed.pose_offsets["test-bone"], [0.0, 0.0, 90.0]);
+        assert!(!ed.has_unsaved_changes());
+
+        let ev = ed.asset.evaluate_full(&ed.params);
+        let (posed, _) = ed.apply_pose(&ev, &[Vec3::Z; 4]);
+        assert!(posed[2].abs_diff_eq(-Vec3::X, 1e-6));
+        assert!(Vec3::from_array(ed.skeleton_lines[0].1).abs_diff_eq(-Vec3::X, 1e-6));
+
+        ed.set_bone_rotation("test-bone".into(), [0.0; 3]);
+        assert!(ed.pose_offsets.is_empty());
+        let (restored, _) = ed.apply_pose(&ev, &[Vec3::Z; 4]);
+        assert_eq!(restored, ev.body);
         std::fs::remove_dir_all(dir).ok();
     }
 

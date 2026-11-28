@@ -126,6 +126,9 @@ pub struct Project {
     pub skin: [f32; 3],
     /// Preview pose preset name.
     pub pose: String,
+    /// Bone-local XYZ rotation offsets in degrees, layered over the preview preset.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pose_offsets: BTreeMap<String, [f32; 3]>,
     pub export: ExportOptions,
     /// Skin and eye settings (added in 0.1 without a version bump: optional).
     #[serde(default)]
@@ -150,6 +153,7 @@ impl Project {
             params: BTreeMap::new(),
             skin: [0.62, 0.40, 0.29],
             pose: "Rest (A-pose)".into(),
+            pose_offsets: BTreeMap::new(),
             export: ExportOptions::default(),
             material: Default::default(),
             custom_morphs: Vec::new(),
@@ -256,6 +260,24 @@ impl Project {
                 "{} expression unit(s) are not in this base and have no effect: {}",
                 missing.len(),
                 missing.join(", ")
+            ));
+        }
+        let missing_bones: Vec<&str> = self
+            .pose_offsets
+            .keys()
+            .map(String::as_str)
+            .filter(|name| {
+                asset
+                    .rig
+                    .as_ref()
+                    .and_then(|rig| rig.bone_index(name))
+                    .is_none()
+            })
+            .collect();
+        if !missing_bones.is_empty() {
+            warnings.push(format!(
+                "Pose offsets for bones absent from this rig were preserved: {}",
+                missing_bones.join(", ")
             ));
         }
         let before = self.accessories.len();
