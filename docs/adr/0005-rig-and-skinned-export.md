@@ -36,7 +36,10 @@ Projects can store optional per-bone XYZ rotation offsets in degrees. Offsets
 are keyed by bone name and compose in the bone frame after the preset, so
 switching presets carries the adjustments forward. Projects preserve offsets
 for bones absent from the current rig and report them when opening. The glTF
-bind-pose setting remains independent of these preview offsets.
+bind-pose setting remains independent of these preview offsets. The mirror
+operation swaps matching `.L`/`.R` bones in their bind frames, reflects
+center bones in place, and preserves unpaired side bones. The result uses the
+same offset field over the current preset.
 
 ## Verification
 

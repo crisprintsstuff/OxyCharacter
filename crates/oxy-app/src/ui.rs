@@ -858,6 +858,10 @@ pub(crate) fn pose_properties(ui: &mut egui::Ui, ed: &mut Editor) {
             .color(TEXT_DIM),
     );
     ui.checkbox(&mut ed.show_skeleton, "Show skeleton");
+    let mirror = ui
+        .button("Mirror pose")
+        .on_hover_text("Flip the current pose left to right")
+        .clicked();
     ui.separator();
 
     ui.label("Bone");
@@ -913,6 +917,11 @@ pub(crate) fn pose_properties(ui: &mut egui::Ui, ed: &mut Editor) {
     {
         ed.pose_offsets.clear();
         ed.dirty = true;
+    }
+    if mirror {
+        ed.commit_history();
+        ed.mirror_pose();
+        ed.commit_history_labelled("Mirror pose");
     }
     ui.label(
         RichText::new("Joint rotations are saved in the project. Export uses its own bind pose.")

@@ -11,6 +11,7 @@ development branch. Publishing a version is a git tag; see
   over a preset, and save those offsets in projects with undo and redo.
 - Click a bone in the Pose viewport and drag a colored rotation ring. Each
   drag is one undo step.
+- **Mirror pose** flips the current body pose left to right as one undo step.
 
 ## [0.0.2-alpha] — 2026-11-10
 
