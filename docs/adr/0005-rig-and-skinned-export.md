@@ -41,6 +41,18 @@ operation swaps matching `.L`/`.R` bones in their bind frames, reflects
 center bones in place, and preserves unpaired side bones. The result uses the
 same offset field over the current preset.
 
+## Shoulder posing
+
+The MakeHuman importer smooths weights where a clavicle or shoulder bone
+already contributes, tapering over the adjoining body edges. Smoothing uses
+the full source weights before reducing them to four influences. The bundle
+and glTF layouts stay the same. Older bundles can use the clavicle correction,
+and regenerating the starter bundle also picks up the new weight distribution.
+
+After pose offsets, an unedited clavicle shares 18% of positive upper-arm
+elevation. The arm counter-rotates to hold its orientation. T-pose export
+uses the same correction when baking the bind mesh.
+
 ## Verification
 
 - Unit tests: refit, aiming, skinning, weight transfer, pose solving, bundle

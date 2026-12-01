@@ -113,7 +113,10 @@ portable to another renderer later.
 - Each joint has an **anchor**: a set of vertex indices + weights on the base mesh (e.g. a ring of verts around the knee). After morphing, joint position = weighted centroid of its anchor verts. Robust, cheap, and independent of any vendor approach.
 - Joint orientations recomputed from child positions with a fixed roll reference (keeps the rig "game-standard").
 - Bind pose recomputed → inverse bind matrices regenerated for export.
-- Skin weights stay valid because topology never changes.
+- Skin weights stay valid because topology never changes. The starter import
+  smooths the shoulder weights along body-face edges before selecting the top
+  four influences. Preview poses and T-pose export share the clavicle
+  correction in the rig crate.
 
 ### 3.4 Clothing / hair conforming (`oxy-fit`)
 1. **Bind** (once per asset, at authoring time): for every garment vertex, find the closest point on the *base* body (BVH), store `(triangle, barycentrics, signed offset along normal, local tangent frame)`.

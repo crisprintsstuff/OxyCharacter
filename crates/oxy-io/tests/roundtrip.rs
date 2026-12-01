@@ -170,6 +170,40 @@ fn makehuman_rig_refits_to_morphs_if_available() {
     assert!(err < 1e-4, "bind-pose skinning error {err}");
 }
 
+#[test]
+fn starter_shoulders_lift_with_the_arm_if_available() {
+    use oxy_rig::pose::{follow_arm_elevation, preset, solve};
+    let Some(dir) = std::env::var_os("OXY_MAKEHUMAN_DATA") else {
+        return;
+    };
+    let asset = oxy_io::makehuman::import(dir.as_ref()).unwrap();
+    let rig = asset.rig.as_ref().unwrap();
+    let ev = asset.evaluate_full(&asset.catalog.defaults());
+    let bind = rig.bind_matrices(&ev.joints);
+    let neck = rig.bone_index("neck01").unwrap();
+    for (name, lifted_sides) in [("T-pose", &["L", "R"][..]), ("Wave", &["R"][..])] {
+        let mut local = solve(rig, &bind, preset(name).unwrap());
+        let raw = rig.pose_matrices(&bind, &local);
+        follow_arm_elevation(rig, &bind, &mut local, |_| false);
+        let posed = rig.pose_matrices(&bind, &local);
+        for side in ["L", "R"] {
+            let arm = rig.bone_index(&format!("upperarm01.{side}")).unwrap();
+            let lift = posed[arm].w_axis.y - raw[arm].w_axis.y;
+            if lifted_sides.contains(&side) {
+                assert!(lift > 0.01, "{name} {side}: shoulder lift was {lift}");
+            } else {
+                assert!(lift.abs() < 1e-5, "{name} {side}: lowered shoulder moved");
+            }
+            assert!(raw[arm].y_axis.abs_diff_eq(posed[arm].y_axis, 1e-5));
+        }
+        assert!(posed[neck].abs_diff_eq(raw[neck], 1e-5));
+
+        let normals = asset.mesh.base.compute_normals(&ev.body);
+        let (body, _) = rig.skin_points(&ev.body, &normals, &bind, &posed);
+        assert!(body.iter().all(|p| p.is_finite()));
+    }
+}
+
 /// Rigged export of the real character re-read with the `gltf` crate:
 /// joint hierarchy × inverse bind = identity, weights normalised, T-pose arms
 /// horizontal. Skipped without `OXY_MAKEHUMAN_DATA`.

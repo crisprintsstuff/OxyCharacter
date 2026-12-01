@@ -270,6 +270,9 @@ impl Editor {
         let bind = rig.bind_matrices(&ev.joints);
         let preset = oxy_rig::pose::solve(rig, &bind, &oxy_rig::pose::PRESETS[self.pose]);
         let mut local = self.apply_pose_offsets(rig, preset);
+        oxy_rig::pose::follow_arm_elevation(rig, &bind, &mut local, |bone| {
+            self.pose_offsets.contains_key(bone)
+        });
         let gaze = self.expression.gaze;
         if gaze != [0.0, 0.0] {
             let q = oxy_io::expression::gaze_rotation(gaze);

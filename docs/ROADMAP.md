@@ -1,6 +1,6 @@
 # OxyCharacter roadmap
 
-**Last updated:** 2026-12-01 (OxyBrush Beta workspace styling) · **Version:** 0.0.2-alpha
+**Last updated:** 2026-12-01 (shoulder posing) · **Version:** 0.0.2-alpha
 
 Status of each milestone, what's left, and what comes next. Design and
 algorithms behind them are in [PLAN.md](PLAN.md); decisions in [adr/](adr/).
@@ -53,7 +53,7 @@ Cargo workspace, CI (fmt, clippy, test), clean-room policy, `oxy-mesh`
   points so the skeleton refits exactly to every morph; sculpts derive aux
   motion.
 - Pose presets (rest/A, T, relaxed, wave, stride) with CPU skinning and a
-  skeleton overlay; accessories follow poses.
+  skeleton overlay; accessories follow poses. Clavicles share upper-arm\n  elevation in the editor and T-pose export, with smoothed starter weights.
 - Skinned glTF: joint hierarchy, IBMs, 4 weights/vertex, T-pose bind option,
   sculpts as blendshapes, skinned accessories.
 - Verified: Khronos validator 0 errors / 0 warnings; three.js deforms correctly.
@@ -176,8 +176,7 @@ Photo-to-head fitting, cloth simulation preview, USD. (Scripting landed early as
 - **Accessories that sit away from the body don't refit** (they only skin).
   Fitted ones use smoothed weight transfer; rigid ones still use
   nearest-vertex. There is no collision between overlapping garments.
-- **Skinning is linear blend**: elbows/shoulders pinch in extreme poses
-  (corrective shapes or dual quaternions later).
+- **Skinning is linear blend.** Extreme bends can still pinch at joints.\n  Corrective shapes and dual-quaternion skinning are future work.
 - **Posing** supports per-bone rotation offsets over presets, including
   direct bone picking, rotation rings in the viewport, and left/right pose
   mirroring. Animation clips
