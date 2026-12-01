@@ -98,3 +98,11 @@ OxyCharacter and exportable as a skinned glTF.
 The command rejects unrecognized or ambiguous records. The static body
 and sculpt commands remain available. Morphs, materials, clothing,
 animation, and full project state are beyond this layout.
+
+### Opening a native avatar in the editor
+
+Choose **File → Open…** and select a supported `.ccAvatar`. The editor
+decodes the rigged body in the background and opens it in **Pose** when
+ready. You can also launch with `oxycharacter --open avatar.ccAvatar`.
+Use **Save as…** to create an `.oxyc` project with the body and rig
+embedded, or **Export glTF** to use the rig in another app.

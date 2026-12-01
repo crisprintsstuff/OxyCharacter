@@ -185,24 +185,23 @@ The [plugin guide](docs/PLUGINS.md) covers the OxyCharacter SDK and the
 optional Character Creator Python adapter. Use **Plugins → Run Character
 Creator Python…** for scripts that query the active avatar or skeleton.
 
-For supported native avatars, run `oxy extract-cc-rig avatar.ccAvatar rigged.oxyb`
-to recover the body with its bone hierarchy and skin weights. Open it with
-`oxycharacter --bundle rigged.oxyb`, select a bone in **Pose**, or export the
-rig to glTF. The saved body shape is the starting pose. Where the native
-skin has more than four weights per vertex, the importer keeps the four
-strongest and renormalizes them.
+Open supported Character Creator `.ccAvatar` files with **File → Open…**
+or `oxycharacter --open avatar.ccAvatar`. The recovered mesh and rig open
+in **Pose**. Save as `.oxyc` to keep the body, rig and pose edits in one
+project that can reopen independently of the original avatar.
 
-`oxy extract-cc-body` and `oxy extract-cc-sculpt` also produce separate
-static bundles. See the [interoperability spec](docs/specs/cc-interop.md)
-for supported layouts.
+For headless workflows, `oxy extract-cc-rig` creates a rigged `.oxyb`
+bundle. `oxy extract-cc-body` and `oxy extract-cc-sculpt` create static
+bundles. See the [interoperability spec](docs/specs/cc-interop.md) for
+the supported layouts and skinning details.
 
 ## Projects, undo and autosave
 
 - **File › New / Open / Open recent / Save / Save as** — projects are small,
-  human-readable JSON files (`.oxyc`): only the sliders you changed, skin,
-  pose and export options, plus any sculpted morphs, worn clothing and accessories, so a
-  project is self-contained. A fingerprint of the base mesh guards against
-  opening a project on a different body (sculpts are then skipped with a note).
+  human-readable JSON files (`.oxyc`) with slider edits, skin, pose,
+  export options, sculpted morphs, clothing and accessories. Imported
+  avatar projects also embed the recovered base mesh and rig. A topology
+  fingerprint keeps morphs matched to the correct base mesh.
 - **Undo / redo** for every edit; a slider drag is one step.
 - The title shows `*` for unsaved changes; New, Open and closing the window
   ask before discarding them.

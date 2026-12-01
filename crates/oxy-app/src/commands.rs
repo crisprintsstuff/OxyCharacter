@@ -43,7 +43,7 @@ enum Action {
 
 const COMMANDS: &[(&str, Action)] = &[
     ("New project", Action::New),
-    ("Open project…", Action::Dialog(PathDialog::Open)),
+    ("Open project or avatar…", Action::Dialog(PathDialog::Open)),
     ("Save project", Action::Save),
     ("Save project as…", Action::Dialog(PathDialog::SaveAs)),
     ("Undo", Action::Undo),

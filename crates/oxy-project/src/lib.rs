@@ -1,11 +1,9 @@
 //! OxyCharacter projects: what the user made, saved as a small, versioned,
 //! human-readable JSON file (`.oxyc`), plus a generic snapshot undo history.
 //!
-//! A project stores **parameters, not meshes**: slider values (only those
-//! that differ from the default, so files stay small and diffs readable), skin
-//! color, preview pose and export options. Things that are not part of the
-//! base asset — sculpted morphs and accessory meshes — are embedded, so a
-//! project file is self-contained.
+//! A project stores slider values, skin color, pose and export options.
+//! Sculpted morphs and accessory meshes are embedded. Projects with an
+//! imported body can also embed that body's bundle.
 //!
 //! The base asset is identified by a fingerprint of its topology; morph data
 //! is only applied to a base with the same fingerprint.
@@ -15,6 +13,7 @@ pub mod history;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use oxy_fit::{builtin_name, FitSettings, GarmentBind, ItemKind};
 use oxy_io::export::ExportOptions;
 use oxy_io::expression::Expression;
@@ -25,7 +24,8 @@ use serde::{Deserialize, Serialize};
 pub use history::History;
 
 pub const FORMAT: &str = "oxycharacter-project";
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
+const EXTERNAL_BASE_VERSION: u32 = 1;
 pub const EXTENSION: &str = "oxyc";
 
 #[derive(Debug, thiserror::Error)]
@@ -106,6 +106,28 @@ pub struct WardrobeEntry {
     pub hidden_tris: Vec<u32>,
 }
 
+/// A base asset stored with the project as an encoded OxyCharacter bundle.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct EmbeddedBase(String);
+
+impl EmbeddedBase {
+    pub fn encode(asset: &CharacterAsset) -> Result<Self> {
+        let mut bundle = Vec::new();
+        oxy_io::bundle::write(asset, &mut bundle)
+            .map_err(|err| ProjectError::Damaged(format!("embedded base: {err}")))?;
+        Ok(Self(STANDARD.encode(bundle)))
+    }
+
+    fn decode(&self) -> Result<CharacterAsset> {
+        let invalid = |message| ProjectError::Damaged(format!("embedded base: {message}"));
+        let bytes = STANDARD
+            .decode(&self.0)
+            .map_err(|err| invalid(err.to_string()))?;
+        oxy_io::bundle::read_slice(&bytes).map_err(|err| invalid(err.to_string()))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Project {
     pub format: String,
@@ -113,6 +135,8 @@ pub struct Project {
     /// Writer, e.g. `oxycharacter 0.0.1-alpha`.
     pub app: String,
     pub base: BaseRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    embedded_base: Option<EmbeddedBase>,
     /// Parameter values that differ from the defaults.
     pub params: BTreeMap<String, f32>,
     /// Linear RGB.
@@ -140,9 +164,10 @@ impl Project {
     pub fn new(base: BaseRef) -> Self {
         Self {
             format: FORMAT.into(),
-            version: VERSION,
+            version: EXTERNAL_BASE_VERSION,
             app: format!("oxycharacter {}", env!("CARGO_PKG_VERSION")),
             base,
+            embedded_base: None,
             params: BTreeMap::new(),
             skin: [0.62, 0.40, 0.29],
             pose: "Rest (A-pose)".into(),
@@ -154,6 +179,38 @@ impl Project {
             wardrobe: Vec::new(),
             expression: Expression::default(),
         }
+    }
+
+    pub fn embed_base(&mut self, bundle: EmbeddedBase) {
+        self.embedded_base = Some(bundle);
+        self.version = VERSION;
+    }
+
+    /// Validate the embedded bundle before applying project edits.
+    pub fn embedded_asset(&self) -> Result<Option<(CharacterAsset, EmbeddedBase)>> {
+        let Some(bundle) = &self.embedded_base else {
+            return Ok(None);
+        };
+        let asset = bundle.decode()?;
+        if asset.mesh.base.indices.is_empty()
+            || asset
+                .mesh
+                .base
+                .positions
+                .iter()
+                .chain(&asset.mesh.aux)
+                .any(|point| !point.is_finite())
+        {
+            return Err(ProjectError::Damaged(
+                "embedded base contains invalid geometry".into(),
+            ));
+        }
+        if BaseRef::of(&asset) != self.base {
+            return Err(ProjectError::Damaged(
+                "embedded bundle does not match the project's base".into(),
+            ));
+        }
+        Ok(Some((asset, bundle.clone())))
     }
 
     /// Keep only values that differ from the catalog defaults (custom morphs
@@ -310,8 +367,16 @@ fn migrate(v: serde_json::Value) -> Result<Project> {
     }
     let version = v.get("version").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
     match version {
-        // Future: `0 => upgrade_v0_to_v1(v)`, etc.
-        VERSION => serde_json::from_value(v).map_err(|e| ProjectError::Damaged(e.to_string())),
+        EXTERNAL_BASE_VERSION | VERSION => {
+            let project: Project =
+                serde_json::from_value(v).map_err(|e| ProjectError::Damaged(e.to_string()))?;
+            if project.embedded_base.is_some() != (version == VERSION) {
+                return Err(ProjectError::Damaged(
+                    "invalid embedded base for project version".into(),
+                ));
+            }
+            Ok(project)
+        }
         n if n > VERSION => Err(ProjectError::TooNew(n)),
         n => Err(ProjectError::Damaged(format!(
             "unknown project version {n}"
@@ -395,6 +460,33 @@ mod tests {
             hidden_tris: vec![0, 2, 5],
         });
         pr
+    }
+
+    #[test]
+    fn embedded_base_round_trips_and_rejects_a_mismatch() {
+        let asset = asset();
+        let mut project = sample(&asset);
+        assert_eq!(project.version, EXTERNAL_BASE_VERSION);
+        assert!(Project::from_json(&project.to_json())
+            .unwrap()
+            .embedded_asset()
+            .unwrap()
+            .is_none());
+
+        project.embed_base(EmbeddedBase::encode(&asset).unwrap());
+        assert_eq!(project.version, VERSION);
+        let decoded = Project::from_json(&project.to_json()).unwrap();
+        let (body, _) = decoded.embedded_asset().unwrap().unwrap();
+        assert_eq!(body.mesh.base.positions, asset.mesh.base.positions);
+        assert_eq!(body.mesh.base.indices, asset.mesh.base.indices);
+
+        project.base.topology = "wrong".into();
+        assert!(project.embedded_asset().is_err());
+        project.version = EXTERNAL_BASE_VERSION;
+        assert!(Project::from_json(&project.to_json()).is_err());
+        project.version = VERSION;
+        project.embedded_base = None;
+        assert!(Project::from_json(&project.to_json()).is_err());
     }
 
     #[test]

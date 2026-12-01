@@ -75,29 +75,11 @@ pub fn setup(
 ) {
     // We spawn the egui camera ourselves (see below).
     egui_settings.auto_create_primary_context = false;
-    let base = &editor.asset.mesh.base;
-    // Draw the UV-seamed render mesh when the asset has one.
-    let (n, indices) = match &editor.asset.render {
-        Some(r) => (r.vertex_count(), r.indices.clone()),
-        None => (base.vertex_count(), base.indices.clone()),
-    };
-    let mut mesh = Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::default(),
-    );
-    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; n]);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0f32, 1.0, 0.0]; n]);
-    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0f32; 4]; n]);
-    if let Some(r) = &editor.asset.render {
-        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, r.uvs.clone());
-        mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, vec![[1.0f32, 0.0, 0.0, 1.0]; n]);
-    }
-    mesh.insert_indices(Indices::U32(indices));
-
     let [r, g, b] = editor.skin;
     commands.spawn((
         Character,
-        Mesh3d(meshes.add(mesh)),
+        bevy::camera::visibility::NoFrustumCulling,
+        Mesh3d(meshes.add(body_mesh(&editor.asset))),
         MeshMaterial3d(materials.add(StandardMaterial {
             base_color: Color::linear_rgb(r, g, b),
             perceptual_roughness: 0.55,
@@ -174,12 +156,36 @@ pub fn setup(
     ));
 }
 
+fn body_mesh(asset: &oxy_io::CharacterAsset) -> Mesh {
+    let base = &asset.mesh.base;
+    // Draw the UV-seamed render mesh when the asset has one.
+    let (n, indices) = match &asset.render {
+        Some(r) => (r.vertex_count(), r.indices.clone()),
+        None => (base.vertex_count(), base.indices.clone()),
+    };
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    );
+    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; n]);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0f32, 1.0, 0.0]; n]);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0f32; 4]; n]);
+    if let Some(r) = &asset.render {
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, r.uvs.clone());
+        mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, vec![[1.0f32, 0.0, 0.0, 1.0]; n]);
+    }
+    mesh.insert_indices(Indices::U32(indices));
+
+    mesh
+}
+
 /// Re-evaluate morphs and push positions/normals/highlight into the GPU mesh.
 pub fn update_character(
     mut editor: ResMut<Editor>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut height: ResMut<CharacterHeight>,
+    mut base_revision: Local<u64>,
     query: Single<(&Mesh3d, &MeshMaterial3d<StandardMaterial>), With<Character>>,
 ) {
     let (mesh_handle, mat_handle) = *query;
@@ -202,6 +208,11 @@ pub fn update_character(
         return;
     };
     let ed = &mut *editor;
+
+    if *base_revision != ed.base_revision {
+        *mesh = body_mesh(&ed.asset);
+        *base_revision = ed.base_revision;
+    }
 
     if ed.dirty {
         let weights = ed.asset.catalog.evaluate(&ed.params);

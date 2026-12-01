@@ -19,6 +19,7 @@ pub struct Category {
 #[derive(Resource)]
 pub struct Editor {
     pub asset: CharacterAsset,
+    pub base_revision: u64,
     pub params: Params,
     pub categories: Vec<Category>,
     /// Selected `(top, sub)` in the morph tree.
@@ -114,6 +115,7 @@ impl Editor {
             .unwrap_or_default();
         Self {
             asset,
+            base_revision: 0,
             params,
             categories,
             selected,
