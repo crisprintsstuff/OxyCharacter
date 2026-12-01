@@ -15,11 +15,29 @@ Plugins are found in your user folder's `plugins/` (shown in the Plugins menu;
 checkout, `plugins/` next to installed binaries). Files starting with `_` are
 skipped, so helpers can live alongside.
 
-> **Not compatible with other character creators' plugins.** This is
-> OxyCharacter's own API (see [ADR 0011](adr/0011-plugin-api.md)). Plugins
-> written for other products can't run here unchanged; the
-> [porting guide](#porting-a-plugin-from-another-tool) below shows how to
-> rewrite their logic.
+The default runner exposes OxyCharacter's own API. The opt-in mode below
+adds a small adapter for documented Character Creator Python calls.
+
+## Character Creator Python
+
+In **Plugins → Run Character Creator Python…**, enter the path to a `.py`
+script or to an unpacked Python plugin folder. Select **Run**. For a folder,
+the runner loads `main.py` and calls `initialize_plugin()`. Headless usage is
+`oxy plugin body.oxyb path/to/script.py --cc-python`. The same flag works
+with a plugin folder.
+
+The adapter exposes one active OxyCharacter avatar. It supports
+`RScene.GetAvatars`, `GetSelectedObjects`, `FindObject` and `FindObjects`
+for avatar queries. It also supports avatar name, object type, selection and
+`GetSkeletonComponent()`, plus root, motion and skin bone queries. Each bone
+supports name, ID, parent and children. The avatar is available through the
+unfiltered and non-standard avatar queries, and the bones use the target
+rig's names.
+
+A script that calls beyond this subset gets an error naming the missing
+call. Compiled plugins, vendor UI and animation controls require their own
+runtime. The [porting guide](#porting-a-plugin-from-another-tool) shows
+equivalents for operations currently available through OxyCharacter's SDK.
 
 ## Requirements and safety
 
@@ -106,10 +124,8 @@ keep answering the old version where they can.
 
 ## Porting a plugin from another tool
 
-Plugins written for other character creators use those products' own
-programming interfaces and file formats, which OxyCharacter doesn't
-implement. Their **logic** usually ports directly. Rewrite each step against
-the API above:
+Plugins that go beyond the compatibility adapter can use the native
+OxyCharacter SDK. Map each operation to the API above:
 
 | What the old plugin does | Here |
 |---|---|

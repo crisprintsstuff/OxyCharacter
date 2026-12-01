@@ -1,6 +1,6 @@
 # OxyCharacter roadmap
 
-**Last updated:** 2026-12-01 (reusable pose presets) · **Version:** 0.0.2-alpha
+**Last updated:** 2026-12-01 (embedded avatar sculpt extraction) · **Version:** 0.0.2-alpha
 
 Status of each milestone, what's left, and what comes next. Design and
 algorithms behind them are in [PLAN.md](PLAN.md); decisions in [adr/](adr/).
@@ -30,6 +30,14 @@ body shaping, wardrobe authoring and production export. The Morph workspace
 can save a combination of sliders as a reusable library morph. The
 [Pose workspace](specs/pose-presets.md) saves and reapplies named poses
 across projects with compatible rigs.
+
+## Interoperability
+
+The [interop spec](specs/cc-interop.md) tracks two paths. The Python adapter
+runs scripts that use its documented avatar and skeleton queries. The native
+header probe identifies the container. The experimental extractor opens one
+embedded sculpt surface as a mesh-only bundle. Rigged body and project
+import need verified records and a reference export.
 
 ## Done
 

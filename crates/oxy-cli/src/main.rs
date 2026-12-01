@@ -3,10 +3,12 @@
 //! ```text
 //! oxy import-makehuman <makehuman/data dir> <out.oxyb>
 //! oxy info <bundle.oxyb>
+//! oxy inspect-cc <native file>
+//! oxy extract-cc-sculpt <avatar.ccAvatar> <sculpt.oxyb>
 //! oxy export <bundle.oxyb> <out.glb> [--tpose] [--no-skeleton] [--blendshapes] [--no-textures] [--no-eyes] [--expression smile,mouth-open:0.4] [--no-expressions] [--texture-size N] [--morphs DIR] [--wear tee,pants,hair] [--wardrobe DIR] [--accessory FILE.obj] [param=value ...]
 //! oxy wardrobe <bundle.oxyb>
 //! oxy expressions <bundle.oxyb>
-//! oxy plugin <bundle.oxyb> <script.py> [--open project.oxyc] [--morphs DIR] [-- script args ...]
+//! oxy plugin <bundle.oxyb> <script.py or folder> [--cc-python] [--open project.oxyc] [--morphs DIR] [-- script args ...]
 //! oxy send-oxybrush <bundle.oxyb> <out.oxb> [param=value ...]
 //! oxy import-oxybrush <bundle.oxyb> <in.oxb> [--save-morphs DIR]
 //! ```
@@ -124,6 +126,15 @@ fn run(args: &[String]) -> Result<(), String> {
                 }
             }
         }
+        ["extract-cc-sculpt", path, out] => {
+            let (vertices, triangles) = oxy_io::cc_native::extract_sculpt_bundle(Path::new(path), Path::new(out))
+                .map_err(|e| e.to_string())?;
+            println!("wrote {out}: {vertices} vertices, {triangles} triangles from the embedded sculpt");
+        }
+        ["inspect-cc", path] => {
+            let probe = oxy_io::cc_native::inspect(Path::new(path)).map_err(|e| e.to_string())?;
+            println!("{}", serde_json::to_string_pretty(&probe).map_err(|e| e.to_string())?);
+        }
         ["plugin", path, script, rest @ ..] => {
             run_plugin(path, script, rest)?;
         }
@@ -210,7 +221,7 @@ fn run(args: &[String]) -> Result<(), String> {
             );
         }
         _ => {
-            return Err("usage: oxy import-makehuman <data dir> <out.oxyb> | info <bundle> | wardrobe <bundle> | expressions <bundle> | export <bundle> <out.glb> [--tpose] [--no-skeleton] [--blendshapes] [--no-textures] [--no-eyes] [--expression smile,mouth-open:0.4] [--no-expressions] [--texture-size N] [--morphs DIR] [--wear tee,pants:0.8,hair] [--wardrobe DIR] [--accessory FILE.obj] [param=value ...] | plugin <bundle> <script.py> [--open project.oxyc] [--morphs DIR] [-- args ...] | send-oxybrush <bundle> <out.oxb> [param=value ...] | import-oxybrush <bundle> <in.oxb> [--save-morphs DIR]".into())
+            return Err("usage: oxy import-makehuman <data dir> <out.oxyb> | info <bundle> | wardrobe <bundle> | expressions <bundle> | export <bundle> <out.glb> [--tpose] [--no-skeleton] [--blendshapes] [--no-textures] [--no-eyes] [--expression smile,mouth-open:0.4] [--no-expressions] [--texture-size N] [--morphs DIR] [--wear tee,pants:0.8,hair] [--wardrobe DIR] [--accessory FILE.obj] [param=value ...] | inspect-cc <native file> | extract-cc-sculpt <avatar.ccAvatar> <sculpt.oxyb> | plugin <bundle> <script.py or folder> [--cc-python] [--open project.oxyc] [--morphs DIR] [-- args ...] | send-oxybrush <bundle> <out.oxb> [param=value ...] | import-oxybrush <bundle> <in.oxb> [--save-morphs DIR]".into())
         }
     }
     Ok(())
@@ -222,11 +233,15 @@ fn run(args: &[String]) -> Result<(), String> {
 /// Run a plugin headless against the bundle (optionally starting from a project).
 fn run_plugin(bundle: &str, script: &str, rest: &[&str]) -> Result<(), String> {
     use oxy_plugin::api::SimpleHost;
+    use oxy_plugin::runner::ScriptMode;
+
     let mut asset = load(bundle)?;
+    let mut mode = ScriptMode::OxyCharacter;
     let (mut open, mut morphs, mut script_args) = (None, None, Vec::new());
     let mut it = rest.iter();
     while let Some(a) = it.next() {
         match *a {
+            "--cc-python" => mode = ScriptMode::CharacterCreator,
             "--open" => open = Some(*it.next().ok_or("--open needs a project file")?),
             "--morphs" => morphs = Some(*it.next().ok_or("--morphs needs a folder")?),
             "--" => {
@@ -348,13 +363,14 @@ fn run_plugin(bundle: &str, script: &str, rest: &[&str]) -> Result<(), String> {
     if sdk.is_none() {
         eprintln!("warning: the oxycharacter Python SDK was not found; set OXY_PYTHON_SDK");
     }
-    let child = oxy_plugin::runner::spawn(Path::new(script), sdk.as_deref(), &script_args)
-        .map_err(|e| {
-            format!(
-                "could not start {} for {script}: {e}",
-                oxy_plugin::runner::python_command().display()
-            )
-        })?;
+    let child =
+        oxy_plugin::runner::spawn_with_mode(Path::new(script), sdk.as_deref(), &script_args, mode)
+            .map_err(|e| {
+                format!(
+                    "could not start {} for {script}: {e}",
+                    oxy_plugin::runner::python_command().display()
+                )
+            })?;
     let t = Instant::now();
     let done = oxy_plugin::runner::run_blocking(child, &mut host, |line| eprintln!("{line}"))
         .map_err(|e| e.to_string())?;

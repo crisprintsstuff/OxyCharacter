@@ -375,10 +375,11 @@ impl Editor {
                 .iter()
                 .any(|c| c.top == self.selected.0 && c.subs.contains(&self.selected.1))
             {
-                self.selected = (
-                    self.categories[0].top.clone(),
-                    self.categories[0].subs[0].clone(),
-                );
+                self.selected = self
+                    .categories
+                    .first()
+                    .map(|category| (category.top.clone(), category.subs[0].clone()))
+                    .unwrap_or_default();
             }
             self.accessories = state
                 .content

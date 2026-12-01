@@ -10,7 +10,7 @@ independent origin of the work can be shown.
 | Allowed | Not allowed |
 |---|---|
 | Public marketing pages, docs and videos, to learn *what features exist* | Decompiling, disassembling, debugging or patching commercial binaries |
-| Open standards (glTF 2.0, OBJ, FBX via open readers, USD, ARKit-style blendshape *names*) | Reverse-engineering proprietary formats (vendor avatar/content containers) |
+| Open standards (glTF 2.0, OBJ, FBX via open readers, USD, ARKit-style blendshape *names*) | Studying or bypassing protection, or analysing a vendor program |
 | Original, CC0 or CC-BY assets, listed in `assets/LICENSES.md` | Shipping, converting or tracing vendor meshes, morphs, textures, content-store items |
 | Generic UI conventions (panels, sliders, trees) with our own styling | Copying a product's icons, artwork, colours, names or distinctive layouts |
 | Reading the source of permissively licensed projects (MIT/Apache/BSD) | Reading or copying the source of copyleft (GPL/AGPL) projects we reimplement |
@@ -20,7 +20,10 @@ Process:
 1. Describe features in our own words in `docs/specs/` before implementing.
 2. Record design decisions in `docs/adr/`.
 3. Add every new external source to the log below (date, what, why, how used).
-4. Interoperate only through open formats or our own sister project's documented format.
+4. Prefer open formats. When a maintainer requests native file interoperability,
+   study only the bytes of files they supply and are entitled to use. Keep
+   inputs and extracted geometry outside the repository. Stop at protected
+   sections and leave the vendor program outside the study.
 
 ## Source log
 
@@ -57,5 +60,9 @@ Process:
 | 2026-12-01 | Public product manual, [creating a slider from the current character](https://manual.reallusion.com/Character-Creator-5/Content/ENU/5.0/06_Customizing_Morphing_Sliders/Morphing_Current_Character.htm), [Modify toolbar](https://manual.reallusion.com/Character-Creator-5/Content/ENU/5.0/04-Introducing-the-User-Interface/Calibration_and_Cloth_Fitting_Toolbar.htm), and [slider and viewport controls](https://manual.reallusion.com/Character-Creator-5/Content/ENU/5.0/04-Introducing-the-User-Interface/Setting_Parameter_Value_in_Modify_Page.htm) | Public documentation | Saving a current shape for reuse and future viewport region shaping | Capabilities only. OxyCharacter uses its own controls, data and sparse target format. |
 | 2026-12-01 | Public product manual, [Create menu](https://manual.reallusion.com/Character-Creator-5/Content/ENU/5.0/03-Main-Menu/Menu_Create.htm), [Character menu](https://manual.reallusion.com/Character-Creator-5/Content/ENU/5.0/03-Main-Menu/Menu-Character.htm), [Modify menu](https://manual.reallusion.com/Character-Creator-5/Content/ENU/5.0/03-Main-Menu/Menu-Modify.htm), [custom clothes](https://manual.reallusion.com/Character-Creator-5/Content/ENU/5.0/08_Cloth/Creating_Custom_Clothes_OBJ.htm), [layers](https://manual.reallusion.com/Character-Creator-5/Content/ENU/5.0/08_Cloth/Customizing_Clothing_Layers.htm) and [poke-through](https://manual.reallusion.com/Character-Creator-5/Content/ENU/5.0/09_Transformer/Fixing-Poke-Through.htm) | Public documentation | Compare wardrobe and production workflows for follow-up | Feature descriptions only, used for the gap list. |
 | 2026-12-01 | Public product manual, [saving custom poses](https://manual.reallusion.com/Character-Creator-5/Content/ENU/5.0/08_Animation/Motion_Layer/Saving-Custom-Poses.htm), [mesh optimization](https://manual.reallusion.com/Character-Creator-5/Content/ENU/5.0/05-Character/Creating_Game_Base_from_Creation_Base.htm), [material merging](https://manual.reallusion.com/Character-Creator-5/Content/ENU/5.0/17-Export/Merging_Materials.htm) and [layered skin materials](https://manual.reallusion.com/Character-Creator-5/Content/ENU/5.0/15-SkinGen/User-Interface/Materials-and-Layers.htm) | Public documentation | Compare pose, look and production workflows | Feature descriptions only, used for the gap list. |
+| 2026-12-01 | [Character Creator 5 Script menu](https://manual.reallusion.com/Character-Creator-5/Content/ENU/5.0/03-Main-Menu/Menu-Script.htm), [OpenPlugin installation](https://kb.reallusion.com/Product/53202/Installation-Steps-for-OpenPlugin) and [public plugin compatibility metadata](https://wiki.reallusion.com/IC_8_Python_API:Enforcing_Plugin_Compatibility) | Public documentation | Python entry points and loading conventions | Implemented an independent adapter. No vendor SDK or code was used. |
+| 2026-12-01 | Public API references for [scene](https://wiki.reallusion.com/IC_Python_API:RLPy_RScene), [avatar](https://wiki.reallusion.com/IC_Python_API:RLPy_RIAvatar), [skeleton](https://wiki.reallusion.com/IC8_Python_API:RLPy_RISkeletonComponent) and [bone nodes](https://wiki.reallusion.com/IC_Python_API:RLPy_RINode) | Public API documentation | Names and behavior of supported queries | Implementations use only OxyCharacter's existing SDK and data. |
+| 2026-12-01 | [Native content descriptions](https://wiki.reallusion.com/Content_Dev:CC_Content_Spec), [FBX export](https://manual.reallusion.com/Character-Creator-5/Content/ENU/5.0/17-Export/Export-FBX.htm) and OxyBrush's `docs/formats/zbrush/` | Public documentation and sister repository | Native format names and fixture requirements | Used to define the import investigation and reference exports. |
+| 2026-12-01 | Maintainer-supplied `.ccAvatar`, Reallusion [content spec](https://wiki.reallusion.com/Content_Dev:CC_Content_Spec) and [CC3 Base+ mesh counts](https://manual.reallusion.com/Character-Creator-5/Content/ENU/5.0/05-Character/CC3-Plus-Characters.htm) | Local interoperability fixture and public documentation | Identify the native header and verify an embedded surface independently of the body index table | Inspected the supplied file directly. Tests synthesize their geometry and byte records. |
 
 Add new rows at the bottom.

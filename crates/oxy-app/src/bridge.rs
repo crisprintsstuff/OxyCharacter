@@ -121,10 +121,11 @@ impl Editor {
             && self.modified_count("Custom", None) == 0
             && !self.categories.iter().any(|c| c.top == "Custom")
         {
-            self.selected = (
-                self.categories[0].top.clone(),
-                self.categories[0].subs[0].clone(),
-            );
+            self.selected = self
+                .categories
+                .first()
+                .map(|category| (category.top.clone(), category.subs[0].clone()))
+                .unwrap_or_default();
         }
         self.dirty = true;
         self.status = format!("Deleted morph {id}");

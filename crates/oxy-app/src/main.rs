@@ -405,7 +405,10 @@ fn main() -> ExitCode {
         .init_resource::<viewport_pose::PoseGesture>()
         .insert_resource(UiState {
             plugins: crate::plugins::PluginState {
-                request: args.run_plugin.clone(),
+                request: args
+                    .run_plugin
+                    .clone()
+                    .map(|path| (path, Default::default())),
                 ..Default::default()
             },
             right_mode: if args.material_tab {
