@@ -256,13 +256,15 @@ the jaw-open unit, not a bone. See [ADR 0012](adr/0012-face-expressions.md).
 ## 5a. Editor UI layout
 
 The chrome is the Oxy family theme ([ADR 0008](adr/0008-oxy-family-theme.md)):
-near-black panels, a blue accent, a centered mode switch and a bottom shelf.
-Tokens live in `crates/oxy-app/src/theme.rs` (egui only) so OxyBrush can use
-the same values later. Icons are original geometry; the UI face is Roboto.
+dark slate panels and a terracotta accent. The workspace bar exposes the
+shelf and inspector toggles. The inspector uses a single scroll area in
+short windows, with a collapsible browser above the properties. The
+contextual strip stays the same height when a morph is
+hovered, with a popover for quick adjustment.
 
 ```
 ┌ OxyCharacter  File Edit Mode Window Viewport Help                         Find command Ctrl+K ┐
-├ Morph  Face  Material  Pose  Export                             Undo  Redo  Send  Import  Shelf ┤
+├ Morph  Face  Material  Pose  Export                             Undo  Redo  Send  Import  Shelf  Inspector ┤
 ├ Tool options for the active mode (mirror X, pose, bind pose, material amounts)              ┤
 ├──┬──────────────────────────────────────────────────────────────┬───────────────────────────┤
 │☰ │ Viewport (vignette, grid floor, axis gizmo)                  │ Categories / list         │

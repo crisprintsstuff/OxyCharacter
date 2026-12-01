@@ -1,6 +1,6 @@
 # OxyCharacter roadmap
 
-**Last updated:** 2026-12-01 (shoulder posing) · **Version:** 0.0.2-alpha
+**Last updated:** 2026-12-01 (workspace polish) · **Version:** 0.0.2-alpha
 
 Status of each milestone, what's left, and what comes next. Design and
 algorithms behind them are in [PLAN.md](PLAN.md); decisions in [adr/](adr/).
@@ -40,6 +40,8 @@ Cargo workspace, CI (fmt, clippy, test), clean-room policy, `oxy-mesh`
   rail, shelf, stacked inspector) without dropping those editors. The
   dark slate and copper workspace tabs match OxyBrush Beta. A command
   palette opens from the title row or Ctrl+K (Cmd+K on macOS).
+  Arrow keys move between enabled commands. Both outer panels can be hidden,
+  and shorter windows combine the inspector sections in one scrolling view.
 
 ### M1.5 — OxyBrush bridge ✅
 - Independent `.oxb` reader/writer; `VMAP` (OxyBrush ≥ 2.5.8) for exact

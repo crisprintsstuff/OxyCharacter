@@ -67,9 +67,15 @@ Linux without a GPU: `Xvfb :99 & DISPLAY=:99 VK_ICD_FILENAMES=/usr/share/vulkan/
 
 The editor uses OxyBrush Beta's dark workspace chrome. **Morph**, **Face**,
 **Material**, **Pose** and **Export** have their own tabs beneath the menu bar.
-The next row holds the active workspace’s controls. **Shelf** on the workspace
-bar shows or hides presets, skin, wardrobe and accessories. Use **Find command**
-(**Ctrl+K**, **Cmd+K** on macOS) to reach project, viewport and workspace actions.
+The next row holds the workspace’s controls. Use **Shelf** and **Inspector**
+on the workspace bar to hide or show those panels. The inspector scrolls as
+a single panel in short windows. Collapse **Browse** to get straight to the
+properties. The shelf leaves room for the viewport.
+
+Open **Find command** with **Ctrl+K** (**Cmd+K** on macOS). Type to filter,
+use **↑** and **↓** to select a command, and press **Enter** to run it. In
+**Morph**, point at a slider to highlight its region. **Quick adjust**
+opens the last pointed-at morph in a toolbar popover.
 
 ![Pose workspace with the viewport skeleton and inspector](docs/images/workspace-pose.jpg)
 

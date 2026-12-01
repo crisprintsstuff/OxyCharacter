@@ -7,6 +7,8 @@ development branch. Publishing a version is a git tag; see
 ## [Unreleased]
 
 ### Added
+- Hide the inspector from the workspace bar or Find command. Scroll the
+  whole inspector in short windows and use arrow keys in Find command.
 - OxyBrush Beta’s workspace styling, with a dedicated workspace row and
   searchable project, viewport and workspace commands.
 - **Send to OxyBrush** finds default and OxyStudio-managed installations.
@@ -18,6 +20,10 @@ development branch. Publishing a version is a git tag; see
 - Optional desktop shortcut in the Windows setup wizard.
 
 ### Fixed
+- Keep the viewport steady when moving across morph sliders. The toolbar’s
+  Quick adjust popover shows the last morph under the pointer.
+- Keep the shelf and inspector within the window as it narrows or shortens.
+  The tool rail scrolls when it runs out of room.
 - Smooth starter-body shoulder weights and let the clavicles follow raised
   arms in the viewport and T-pose export.
 - Build the Windows portable package as a ZIP and validate it with a ZIP
