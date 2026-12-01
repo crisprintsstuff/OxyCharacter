@@ -124,3 +124,121 @@ fn failing_plugin_reports_status_and_traceback() {
         "{log:?}"
     );
 }
+
+#[test]
+fn character_creator_python_uses_actual_avatar_and_skeleton_data() {
+    use oxy_plugin::runner::{spawn_with_mode, ScriptMode};
+
+    if !python_available() {
+        return;
+    }
+    let path = script(
+        "avatar_report.py",
+        r#"
+import RLPy
+import sys
+assert sys.argv[1:] == ["report"]
+avatar, = RLPy.RScene.GetAvatars()
+assert isinstance(avatar, RLPy.RIAvatar)
+assert RLPy.RScene.GetSelectedObjects() == [avatar]
+assert RLPy.RScene.FindObject(RLPy.EObjectType_Avatar, "tetra") is avatar
+assert avatar.GetName() == "tetra"
+assert RLPy.RScene.GetAvatars(RLPy.EAvatarType_Standard) == []
+skeleton = avatar.GetSkeletonComponent()
+root = skeleton.GetRootBone()
+assert root.GetName() == "pelvis" and root.GetParent() is None
+child, = root.GetChildren()
+assert child.GetParent() is root and child.GetChildren() is None
+assert [x.GetName() for x in skeleton.GetMotionBones()] == ["pelvis", "spine"]
+print("reported tetra skeleton")
+"#,
+    );
+    let mut h = host();
+    h.asset.rig = Some(oxy_rig::Rig {
+        joints: ["base", "middle", "top"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, name)| oxy_rig::Joint {
+                name: name.into(),
+                anchor: vec![(i as u32, 1.0)],
+            })
+            .collect(),
+        bones: vec![
+            oxy_rig::Bone {
+                name: "pelvis".into(),
+                parent: None,
+                head: 0,
+                tail: 1,
+                roll_plane: None,
+            },
+            oxy_rig::Bone {
+                name: "spine".into(),
+                parent: Some(0),
+                head: 1,
+                tail: 2,
+                roll_plane: None,
+            },
+        ],
+        ..Default::default()
+    });
+    let child = spawn_with_mode(
+        &path,
+        Some(&sdk()),
+        &["report".into()],
+        ScriptMode::CharacterCreator,
+    )
+    .unwrap();
+    let mut log = Vec::new();
+    let done = run_blocking(child, &mut h, |line| log.push(line.to_owned())).unwrap();
+    assert!(done.status.success(), "{log:?}");
+    assert_eq!(done.calls, 2);
+    assert!(log.iter().any(|line| line == "reported tetra skeleton"));
+}
+
+#[test]
+fn runs_unpacked_plugin_entry_and_reports_unsupported_calls() {
+    use oxy_plugin::runner::{spawn_with_mode, ScriptMode};
+    if !python_available() {
+        return;
+    }
+    let parent = std::env::temp_dir().join(format!("oxy-cc-package-{}", std::process::id()));
+    std::fs::create_dir_all(&parent).unwrap();
+    std::fs::write(parent.join("support.py"), "TITLE = 'plugin initialized'\n").unwrap();
+    std::fs::write(
+        parent.join("main.py"),
+        r#"
+import RLPy
+from .support import TITLE
+from support import TITLE as loose_import
+rl_plugin_info = {"ap": "Character Creator", "ap_version": "5.0"}
+def initialize_plugin():
+    assert TITLE == loose_import
+    print(TITLE)
+    RLPy.RUi
+"#,
+    )
+    .unwrap();
+    let child = spawn_with_mode(&parent, Some(&sdk()), &[], ScriptMode::CharacterCreator).unwrap();
+    let mut log = Vec::new();
+    let done = run_blocking(child, &mut host(), |line| log.push(line.to_owned())).unwrap();
+    assert!(!done.status.success(), "{log:?}");
+    assert!(
+        log.iter().any(|line| line == "plugin initialized"),
+        "{log:?}"
+    );
+    assert!(
+        log.iter()
+            .any(|line| line.contains("RLPy.RUi is unavailable")),
+        "{log:?}"
+    );
+
+    let error = spawn_with_mode(
+        &parent.join("native.dll"),
+        Some(&sdk()),
+        &[],
+        ScriptMode::CharacterCreator,
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    std::fs::remove_dir_all(parent).unwrap();
+}

@@ -15,7 +15,7 @@ use oxy_io::material::MaterialParams;
 use oxy_io::oxybrush::{CustomMorph, CUSTOM_PREFIX};
 use oxy_io::CharacterAsset;
 use oxy_morph::Params;
-use oxy_plugin::runner::{discover, sdk_dir, spawn, PluginInfo, Running};
+use oxy_plugin::runner::{discover, sdk_dir, spawn_with_mode, PluginInfo, Running, ScriptMode};
 use oxy_plugin::Host;
 use serde_json::{json, Value};
 
@@ -33,8 +33,9 @@ pub struct PluginState {
     pub log: Vec<String>,
     pub log_open: bool,
     pub script_input: String,
+    pub script_mode: ScriptMode,
     /// Set by the menu: start this plugin next frame.
-    pub request: Option<PathBuf>,
+    pub request: Option<(PathBuf, ScriptMode)>,
     pub stop: bool,
     pub scanned: bool,
 }
@@ -235,14 +236,14 @@ pub fn plugin_system(mut ui: ResMut<UiState>, mut editor: ResMut<Editor>) {
             rescan(st, d);
         }
     }
-    if let Some(path) = st.request.take() {
+    if let Some((path, mode)) = st.request.take() {
         if st.running.is_none() {
             let info = oxy_plugin::runner::read_info(&path).unwrap_or(PluginInfo {
                 path: path.clone(),
                 name: path.display().to_string(),
                 description: String::new(),
             });
-            match spawn(&path, sdk_dir().as_deref(), &[]) {
+            match spawn_with_mode(&path, sdk_dir().as_deref(), &[], mode) {
                 Ok(child) => {
                     st.push_log(format!("▶ {} ({})", info.name, path.display()));
                     editor.status = format!("Running plugin {}…", info.name);
@@ -250,10 +251,7 @@ pub fn plugin_system(mut ui: ResMut<UiState>, mut editor: ResMut<Editor>) {
                     st.running = Some((info, Running::start(child), Instant::now()));
                 }
                 Err(e) => {
-                    let msg = format!(
-                        "Could not start {}: {e} (set OXY_PYTHON to your Python)",
-                        oxy_plugin::runner::python_command().display()
-                    );
+                    let msg = format!("Could not run {}: {e}", path.display());
                     st.push_log(msg.clone());
                     editor.status = msg;
                 }
@@ -320,7 +318,7 @@ pub fn menu(ui: &mut egui::Ui, st: &mut PluginState, user_dir: Option<&Path>) {
                 b.on_hover_text(&p.description)
             };
             if b.clicked() {
-                st.request = Some(p.path.clone());
+                st.request = Some((p.path.clone(), ScriptMode::OxyCharacter));
             }
         }
         ui.separator();
@@ -328,6 +326,11 @@ pub fn menu(ui: &mut egui::Ui, st: &mut PluginState, user_dir: Option<&Path>) {
             st.stop = true;
         }
         if ui.button("Run script…").clicked() {
+            st.script_mode = ScriptMode::OxyCharacter;
+            st.log_open = true;
+        }
+        if ui.button("Run Character Creator Python…").clicked() {
+            st.script_mode = ScriptMode::CharacterCreator;
             st.log_open = true;
         }
         if ui.button("Show log").clicked() {
@@ -357,15 +360,30 @@ pub fn window(ctx: &egui::Context, st: &mut PluginState) {
         .default_size([520.0, 320.0])
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
-                ui.label("Script");
+                ui.selectable_value(
+                    &mut st.script_mode,
+                    ScriptMode::OxyCharacter,
+                    "OxyCharacter",
+                );
+                ui.selectable_value(
+                    &mut st.script_mode,
+                    ScriptMode::CharacterCreator,
+                    "Character Creator Python",
+                );
+            });
+            ui.horizontal(|ui| {
+                let hint = match st.script_mode {
+                    ScriptMode::OxyCharacter => "/path/to/plugin.py",
+                    ScriptMode::CharacterCreator => "/path/to/script.py or plugin folder",
+                };
                 ui.add(
                     egui::TextEdit::singleline(&mut st.script_input)
-                        .hint_text("/path/to/plugin.py")
+                        .hint_text(hint)
                         .desired_width(320.0),
                 );
                 let can = !st.is_running() && !st.script_input.trim().is_empty();
                 if ui.add_enabled(can, egui::Button::new("Run")).clicked() {
-                    st.request = Some(PathBuf::from(st.script_input.trim()));
+                    st.request = Some((PathBuf::from(st.script_input.trim()), st.script_mode));
                 }
                 if st.is_running() && ui.button("Stop").clicked() {
                     st.stop = true;

@@ -1,6 +1,7 @@
 # ADR 0011: Our own plugin API over stdio, not a compatibility layer
 
-**Status:** accepted (2026-11-10)
+**Status:** accepted (2026-11-10). See [ADR 0015](0015-character-creator-python-adapter.md)
+for the optional adapter to documented public Python calls.
 
 ## Context
 

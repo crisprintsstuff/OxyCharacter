@@ -16,6 +16,7 @@
 pub use glam;
 
 pub mod bundle;
+pub mod cc_native;
 pub mod export;
 pub mod expression;
 pub mod gltf;

@@ -9,6 +9,10 @@ development branch. Publishing a version is a git tag; see
 ### Added
 - **Save pose…** creates reusable named poses from the current starting pose
   and joint rotations. Apply them from **Poses → Saved** in one undo step.
+- Run compatible Character Creator Python scripts and unpacked plugin
+  folders through the plugin runner. The first adapter reads the active
+  avatar and its skeleton hierarchy.
+- `oxy inspect-cc` reports the header of a native character or project file.
 - **Capture shape…** saves the current body shape and fitted joint positions
   to the local library as a reusable morph slider.
 - Hide the inspector from the workspace bar or Find command. Scroll the
