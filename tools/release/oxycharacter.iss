@@ -18,14 +18,13 @@
 #endif
 
 #define MyAppName "OxyCharacter"
-#define MyAppVersion "0.0.1"
 #define MyAppPublisher "OxyCharacter contributors"
 #define MyAppExe "oxycharacter.exe"
 
 [Setup]
 AppId={{B3AF2E3F-0BC7-438B-994C-8F84C7FAE68E}
 AppName={#MyAppName}
-AppVersion={#MyAppVersion}
+AppVersion={#MyVersion}
 AppVerName={#MyAppName} {#MyVersion}
 AppPublisher={#MyAppPublisher}
 DefaultDirName={localappdata}\OxyCharacter
@@ -57,7 +56,11 @@ Source: "{#SourceDir}\MakeHuman-LICENSE.ASSETS.md"; DestDir: "{app}"; Flags: ign
 Source: "{#SourceDir}\python\*"; DestDir: "{app}\python"; Flags: ignoreversion recursesubdirs
 Source: "{#SourceDir}\plugins\*"; DestDir: "{app}\plugins"; Flags: ignoreversion recursesubdirs
 
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
 [Icons]
+Name: "{userdesktop}\OxyCharacter"; Filename: "{app}\{#MyAppExe}"; Tasks: desktopicon
 Name: "{group}\OxyCharacter"; Filename: "{app}\{#MyAppExe}"; Comment: "Parametric 3D character creator"
 Name: "{group}\Uninstall OxyCharacter"; Filename: "{uninstallexe}"
 

@@ -127,7 +127,16 @@ case "$PLATFORM" in
     zip="$(abs_path "$(echo "$OUT"/OxyCharacter-*-windows-x86_64.zip)")"
     setup="$(abs_path "$(echo "$OUT"/OxyCharacter-*-windows-x86_64-setup.exe)")"
     [[ -f "$zip" && -f "$setup" ]] || fail "expected a zip and a setup exe in $OUT"
-    listing="$(tar -tf "$zip")"
+    zip_win="$(cygpath -w "$zip")"
+    listing="$(python -c '
+import sys
+from zipfile import ZipFile
+with ZipFile(sys.argv[1]) as archive:
+    bad = archive.testzip()
+    if bad is not None:
+        sys.exit(f"Corrupt ZIP entry: {bad}")
+    print("\n".join(archive.namelist()))
+' "$zip_win")"
     require_listing "$listing" '/oxycharacter.exe$' '/oxy.exe$' '/makehuman.oxyb$' '/portable$' \
       '/LICENSE-MIT$' '/LICENSE-APACHE$' '/LICENSES.md$' '/INSTALL.txt$' \
       '/python/oxycharacter/__init__.py$' '/plugins/athletic_build.py$'
@@ -136,16 +145,19 @@ case "$PLATFORM" in
       fail "installer is only $size bytes"
     fi
     extracted="$(mktemp -d)"
-    tar -xf "$zip" -C "$extracted"
+    python -m zipfile -e "$zip_win" "$(cygpath -w "$extracted")"
     root="$(echo "$extracted"/OxyCharacter-*)"
     info_from "$root/oxy.exe"
 
-    # Silent per-user install: Start Menu shortcut, then the uninstaller.
+    # Silent per-user install with the optional desktop shortcut enabled.
     dest="$(mktemp -d)"
     dest_win="$(cygpath -w "$dest")"
     log_win="$(cygpath -w /tmp/oxy-setup.log)"
     MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' \
-      "$setup" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART "/DIR=$dest_win" "/LOG=$log_win"
+      "$setup" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART "/DIR=$dest_win" "/LOG=$log_win" /TASKS=desktopicon
+    desktop_win="$(powershell.exe -NoProfile -Command '[Environment]::GetFolderPath("DesktopDirectory")' | tr -d '\r')"
+    desktop="$(cygpath -u "$desktop_win")"
+    [[ -f "$desktop/OxyCharacter.lnk" ]] || fail "installer did not create its desktop shortcut"
     [[ -f "$dest/oxycharacter.exe" && -f "$dest/oxy.exe" && -f "$dest/makehuman.oxyb" ]] \
       || fail "installer did not lay down the editor, CLI and bundle"
     [[ ! -f "$dest/portable" ]] || fail "the installed copy must not carry the portable marker"

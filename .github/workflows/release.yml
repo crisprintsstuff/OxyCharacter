@@ -116,6 +116,11 @@ jobs:
             libxkbcommon-dev libxkbcommon-x11-0 libvulkan-dev libasound2-dev libudev-dev \
             mesa-vulkan-drivers xvfb patchelf file
 
+      - uses: actions/setup-python@v5
+        if: matrix.platform == 'windows'
+        with:
+          python-version: "3.13"
+
       - name: Inno Setup
         if: matrix.platform == 'windows'
         shell: pwsh
