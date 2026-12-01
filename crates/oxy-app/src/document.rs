@@ -72,6 +72,8 @@ pub struct Session {
     pub path: Option<PathBuf>,
     pub recent: Vec<PathBuf>,
     pub user_dir: PathBuf,
+    pub saved_poses: Vec<oxy_io::pose_preset::Entry>,
+    pub skipped_poses: usize,
     pub dialog: Option<PathDialog>,
     /// Menu, shortcut, or "save before closing" asked for a path. The UI
     /// turns this into a native dialog or the typed fallback.
@@ -177,12 +179,18 @@ impl Editor {
     /// Create the session (history, recent files, autosave check).
     pub fn init_session(&mut self, user_dir: &Path) {
         self.session = None;
+        let (saved_poses, pose_errors) = oxy_io::pose_preset::read_library(&user_dir.join("poses"));
+        for error in &pose_errors {
+            eprintln!("Skipping pose preset: {error}");
+        }
         let mut s = Session {
             history: History::new(self.snapshot_uncached(), 200),
             saved: self.snapshot_uncached(),
             path: None,
             recent: Vec::new(),
             user_dir: user_dir.to_owned(),
+            saved_poses,
+            skipped_poses: pose_errors.len(),
             dialog: None,
             dialog_request: None,
             force_typed: false,
@@ -205,6 +213,62 @@ impl Editor {
             s.recover = Some(s.autosave_path());
         }
         self.session = Some(s);
+    }
+
+    pub fn save_pose_preset(&mut self, name: &str) -> oxy_io::Result<()> {
+        use oxy_io::pose_preset::{sort_library, Entry, SavedPose};
+        let rig = self
+            .asset
+            .rig
+            .as_ref()
+            .ok_or_else(|| oxy_io::IoError::Invalid("The character has no skeleton".into()))?;
+        let preset = SavedPose::capture(name, rig, self.pose, &self.pose_offsets)?;
+        let session = self.session_mut();
+        let entry = Entry::save_new(&session.user_dir.join("poses"), preset)?;
+        let status = format!("Saved pose {}", entry.preset.name);
+        session.saved_poses.push(entry);
+        sort_library(&mut session.saved_poses);
+        self.status = status;
+        Ok(())
+    }
+
+    pub fn apply_pose_preset(&mut self, index: usize) -> oxy_io::Result<()> {
+        let rig = self
+            .asset
+            .rig
+            .as_ref()
+            .ok_or_else(|| oxy_io::IoError::Invalid("The character has no skeleton".into()))?;
+        let entry = self
+            .session()
+            .saved_poses
+            .get(index)
+            .ok_or_else(|| oxy_io::IoError::Invalid("Saved pose is unavailable".into()))?;
+        let pose = entry.preset.resolve(rig)?;
+        let offsets = entry.preset.offsets.clone();
+        let status = format!("Applied pose {}", entry.preset.name);
+        self.commit_history();
+        self.pose = pose;
+        self.pose_offsets = offsets;
+        self.dirty = true;
+        self.commit_history_labelled(&status);
+        self.status = status;
+        Ok(())
+    }
+
+    pub fn delete_pose_preset(&mut self, index: usize) -> oxy_io::Result<()> {
+        let session = self.session_mut();
+        let entry = session
+            .saved_poses
+            .get(index)
+            .ok_or_else(|| oxy_io::IoError::Invalid("Saved pose is unavailable".into()))?;
+        match std::fs::remove_file(&entry.path) {
+            Ok(()) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.into()),
+        }
+        let entry = session.saved_poses.remove(index);
+        self.status = format!("Deleted saved pose {}", entry.preset.name);
+        Ok(())
     }
 
     fn custom_morphs_now(&self) -> Vec<CustomMorph> {
@@ -896,6 +960,66 @@ mod tests {
         assert_eq!(ed.value("nose"), 0.0);
         assert_eq!(ed.material.skin.freckles, 0.0, "the whole run is undone");
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn saved_pose_survives_restart_and_applies_as_a_single_document_edit() {
+        let dir = tmp("saved-pose");
+        let rig = oxy_rig::Rig {
+            joints: ["neck", "head"]
+                .map(|name| oxy_rig::Joint {
+                    name: name.into(),
+                    anchor: vec![(0, 1.0)],
+                })
+                .to_vec(),
+            bones: vec![oxy_rig::Bone {
+                name: "neck".into(),
+                parent: None,
+                head: 0,
+                tail: 1,
+                roll_plane: None,
+            }],
+            ..Default::default()
+        };
+        let mut source = editor(&dir);
+        source.asset.rig = Some(rig.clone());
+        source.set_pose(3);
+        source.set_bone_rotation("neck".into(), [5.0, 20.0, 0.0]);
+        source.commit_history();
+        source.save_pose_preset("Look left").unwrap();
+        assert!(source.save_pose_preset("look LEFT").is_err());
+        assert_eq!(source.session().history.undo_label(), Some("Pose: Wave"));
+
+        let mut target = editor(&dir);
+        target.asset.rig = Some(rig);
+        target.set("nose", 0.7);
+        target.set_pose(1);
+        target.set_bone_rotation("neck".into(), [34.0, 0.0, 0.0]);
+        target.commit_history();
+        assert_eq!(target.session().saved_poses.len(), 1);
+        target.apply_pose_preset(0).unwrap();
+        assert_eq!(target.value("nose"), 0.7);
+        assert_eq!(target.pose, 3);
+        assert_eq!(target.pose_offsets["neck"], [5.0, 20.0, 0.0]);
+        assert_eq!(
+            target.session().history.undo_label(),
+            Some("Applied pose Look left")
+        );
+        target.undo();
+        assert_eq!(target.pose, 1);
+        assert_eq!(target.pose_offsets["neck"], [34.0, 0.0, 0.0]);
+        target.redo();
+        assert_eq!(target.pose_offsets["neck"], [5.0, 20.0, 0.0]);
+        let path = dir.join("posed.oxyc");
+        assert!(target.save_project(&path));
+        target.delete_pose_preset(0).unwrap();
+        assert!(target.session().saved_poses.is_empty());
+        target.new_document();
+        assert!(target.open_project(&path));
+        assert_eq!(target.pose_offsets["neck"], [5.0, 20.0, 0.0]);
+        let fresh = editor(&dir);
+        assert!(fresh.session().saved_poses.is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

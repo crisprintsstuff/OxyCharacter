@@ -223,6 +223,12 @@ starter body blends the upper arm into the chest and lets the clavicle
 carry more of the motion near the neck. You can still pose each clavicle
 directly.
 
+Use **Pose → Save pose…** to capture the current pose and its joint
+rotations. Choose it from **Poses → Saved** on another character with the
+same rig. Applying a saved pose is one undo step. Right-click a preset to
+remove it from the library. Your projects keep any poses you've applied.
+Share presets by copying the `.oxypose` files from the user `poses/` folder.
+
 The character carries a 163-bone skeleton (the CC0 MakeHuman default rig:
 body, fingers, toes and face) that **refits to every morph**: joints are
 averages of points that the morph targets move, including sculpts brought

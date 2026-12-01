@@ -1,6 +1,6 @@
 # OxyCharacter roadmap
 
-**Last updated:** 2026-12-01 (shoulder deformation and captured morphs) · **Version:** 0.0.2-alpha
+**Last updated:** 2026-12-01 (reusable pose presets) · **Version:** 0.0.2-alpha
 
 Status of each milestone, what's left, and what comes next. Design and
 algorithms behind them are in [PLAN.md](PLAN.md); decisions in [adr/](adr/).
@@ -27,7 +27,9 @@ Legend: ✅ done · 🚧 in progress · ⏳ planned · ❔ needs a decision
 
 [Shape capture and parity gaps](specs/capture-shape-morph.md) tracks
 body shaping, wardrobe authoring and production export. The Morph workspace
-can now save a combination of sliders as a reusable library morph.
+can save a combination of sliders as a reusable library morph. The
+[Pose workspace](specs/pose-presets.md) saves and reapplies named poses
+across projects with compatible rigs.
 
 ## Done
 
