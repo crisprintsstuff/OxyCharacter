@@ -7,6 +7,8 @@ development branch. Publishing a version is a git tag; see
 ## [Unreleased]
 
 ### Added
+- **Capture shape…** saves the current body shape and fitted joint positions
+  to the local library as a reusable morph slider.
 - Hide the inspector from the workspace bar or Find command. Scroll the
   whole inspector in short windows and use arrow keys in Find command.
 - OxyBrush Beta’s workspace styling, with a dedicated workspace row and

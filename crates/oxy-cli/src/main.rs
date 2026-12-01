@@ -117,7 +117,7 @@ fn run(args: &[String]) -> Result<(), String> {
             if let Some(dir) = save_dir {
                 for item in items {
                     if let oxybrush::Imported::Morph { piece, indices, deltas, .. } = item {
-                        let m = oxybrush::CustomMorph { id: oxybrush::slug(&piece), label: piece, indices, deltas };
+                        let m = oxybrush::CustomMorph { id: oxybrush::slug(&piece), label: piece, indices, deltas, captured: None };
                         let p = oxybrush::save_custom_morph(Path::new(dir), &m).map_err(|e| e.to_string())?;
                         println!("saved {}", p.display());
                     }
@@ -183,7 +183,7 @@ fn run(args: &[String]) -> Result<(), String> {
                     "--wardrobe" => wardrobe = Some(it.next().ok_or("--wardrobe needs a folder")?),
                     "--morphs" => {
                         let dir = it.next().ok_or("--morphs needs a folder")?;
-                        let (morphs, errors) = oxybrush::load_custom_morphs(Path::new(dir), a.mesh.base.vertex_count());
+                        let (morphs, errors) = oxybrush::load_custom_morphs(Path::new(dir), &a);
                         for e in errors {
                             eprintln!("warning: {e}");
                         }
@@ -240,8 +240,7 @@ fn run_plugin(bundle: &str, script: &str, rest: &[&str]) -> Result<(), String> {
         }
     }
     if let Some(dir) = morphs {
-        let (list, errors) =
-            oxybrush::load_custom_morphs(Path::new(dir), asset.mesh.base.vertex_count());
+        let (list, errors) = oxybrush::load_custom_morphs(Path::new(dir), &asset);
         for e in errors {
             eprintln!("warning: {e}");
         }
@@ -336,15 +335,7 @@ fn run_plugin(bundle: &str, script: &str, rest: &[&str]) -> Result<(), String> {
                 d.id.starts_with(oxybrush::CUSTOM_PREFIX)
                     && v.params.get(&d.id).is_some_and(|x| x.abs() > 1e-6)
             })
-            .filter_map(|d| {
-                let t = &v.asset.mesh.targets[v.asset.mesh.target_index(&d.id)?];
-                Some(oxybrush::CustomMorph {
-                    id: d.id.trim_start_matches(oxybrush::CUSTOM_PREFIX).into(),
-                    label: d.label.clone(),
-                    indices: t.indices.clone(),
-                    deltas: t.deltas.clone(),
-                })
-            })
+            .filter_map(|d| v.asset.custom_morph(d))
             .collect();
         if v.wear.is_some_and(|w| !w.is_empty()) {
             eprintln!("note: worn items are not saved by headless plugins yet");

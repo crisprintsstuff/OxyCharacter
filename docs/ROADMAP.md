@@ -1,6 +1,6 @@
 # OxyCharacter roadmap
 
-**Last updated:** 2026-12-01 (workspace polish) · **Version:** 0.0.2-alpha
+**Last updated:** 2026-12-01 (captured morphs) · **Version:** 0.0.2-alpha
 
 Status of each milestone, what's left, and what comes next. Design and
 algorithms behind them are in [PLAN.md](PLAN.md); decisions in [adr/](adr/).
@@ -22,6 +22,12 @@ Legend: ✅ done · 🚧 in progress · ⏳ planned · ❔ needs a decision
 | M6 | Face & expressions: units, presets, visemes, gaze, blendshape export | ✅ |
 | M7 | Production export: LODs, atlases, engine presets, FBX | ⏳ next |
 | M8+ | Stretch: photo-to-head, cloth preview, scripting, USD | ⏳ |
+
+## Character authoring
+
+[Shape capture and parity gaps](specs/capture-shape-morph.md) tracks
+body shaping, wardrobe authoring and production export. The Morph workspace
+can now save a combination of sliders as a reusable library morph.
 
 ## Done
 

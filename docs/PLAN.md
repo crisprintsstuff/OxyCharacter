@@ -144,6 +144,11 @@ Software is half the problem; a **good base mesh and morph library** is the othe
 1. **Bootstrap** with CC0 data: the MakeHuman base mesh and targets are CC0 (verify the specific release before importing; record in `assets/LICENSES.md`). This gets a working human on day one.
 2. **Replace progressively** with an original base mesh designed for games (cleaner edge loops around the face/joints, fewer verts, separated eyes/teeth), with a re-projection tool (`oxy-fit` reused!) that ports existing targets onto the new topology.
 3. Morph-authoring pipeline: artists sculpt in Blender → export OBJ/glTF with identical topology → `oxy-cli bake-target` computes sparse deltas.
+
+Captured morphs use the default catalog as a reference and record sparse
+body and joint-locator motion before pose and grounding. See
+[ADR 0013](adr/0013-captured-morphs.md).
+
 4. Clothing starter kit: a handful of CC0/self-made garments to exercise fitting.
 
 ---

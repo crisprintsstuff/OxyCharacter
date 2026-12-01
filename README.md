@@ -75,7 +75,12 @@ properties. The shelf leaves room for the viewport.
 Open **Find command** with **Ctrl+K** (**Cmd+K** on macOS). Type to filter,
 use **↑** and **↓** to select a command, and press **Enter** to run it. In
 **Morph**, point at a slider to highlight its region. **Quick adjust**
-opens the last pointed-at morph in a toolbar popover.
+opens the last pointed-at morph in a toolbar popover. **Capture shape…**
+saves the current body shape as a new slider under **Custom › Captured**.
+The slider starts at zero. To reuse the shape, start a default character
+or choose **Edit › Reset all morphs**, then set the captured slider to 1.
+The capture includes the fitted skeleton. Pose, expression, materials and
+clothing stay separate. Active captured morphs travel with saved projects.
 
 ![Pose workspace with the viewport skeleton and inspector](docs/images/workspace-pose.jpg)
 

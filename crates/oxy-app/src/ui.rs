@@ -26,6 +26,7 @@ pub struct UiState {
     pub dialogs: file_dialog::FileDialogState,
     pub right_mode: RightMode,
     pub commands: Option<crate::commands::Palette>,
+    pub capture: Option<CaptureDialog>,
     /// Window menu hides the shelf. Rail buttons for presets, skin and
     /// accessories show it again. Default (false) keeps the shelf open.
     pub shelf_collapsed: bool,
@@ -42,6 +43,67 @@ pub struct UiState {
     /// Which accessory card the shelf is editing.
     pub accessory_focus: Option<usize>,
     pub plugins: crate::plugins::PluginState,
+}
+
+#[derive(Default)]
+pub struct CaptureDialog {
+    name: String,
+    error: Option<String>,
+    focused: bool,
+}
+
+pub(crate) fn capture_dialog(ctx: &egui::Context, ed: &mut Editor, state: &mut UiState) {
+    let Some(capture) = state.capture.as_mut() else {
+        return;
+    };
+    let response = egui::Modal::new("capture-shape".into()).show(ctx, |ui| {
+        ui.set_width(320.0);
+        ui.heading("Capture shape as morph");
+        ui.label(
+            "Save a slider that starts at zero. On a default character, set it to 1 to reproduce this shape.",
+        );
+        ui.add_space(6.0);
+        let name = ui.add(
+            egui::TextEdit::singleline(&mut capture.name)
+                .hint_text("Morph name")
+                .char_limit(80)
+                .desired_width(f32::INFINITY),
+        );
+        if name.changed() {
+            capture.error = None;
+        }
+        let submit = name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if !capture.focused {
+            name.request_focus();
+            capture.focused = true;
+        }
+        if let Some(error) = &capture.error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        }
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let ready = !capture.name.trim().is_empty();
+            let save = ui
+                .add_enabled(ready, egui::Button::new("Capture"))
+                .clicked();
+            let cancel = ui.button("Cancel").clicked();
+            (ready && (submit || save), cancel)
+        })
+        .inner
+    });
+    if response.should_close() || response.inner.1 {
+        state.capture = None;
+    } else if response.inner.0 {
+        match ed.capture_shape(&capture.name) {
+            Ok(()) => {
+                ed.commit_history_labelled("Capture shape");
+                state.capture = None;
+                state.right_mode = RightMode::Morph;
+                state.inspector_collapsed = false;
+            }
+            Err(error) => capture.error = Some(error.to_string()),
+        }
+    }
 }
 
 #[derive(Default, PartialEq, Eq, Clone, Copy, Debug)]

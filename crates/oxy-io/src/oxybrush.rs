@@ -208,6 +208,19 @@ pub struct CustomMorph {
     pub label: String,
     pub indices: Vec<u32>,
     pub deltas: Vec<Vec3>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captured: Option<CapturedShape>,
+}
+
+pub const CAPTURED_GROUP: &str = "Captured";
+const CAPTURE_HEADER: &str = "# oxycharacter-capture ";
+
+/// The exact joint-locator motion from evaluating the source shape.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CapturedShape {
+    pub topology: String,
+    pub aux_indices: Vec<u32>,
+    pub aux_deltas: Vec<Vec3>,
 }
 
 /// Turn a label into a file-system-safe id.
@@ -235,21 +248,39 @@ pub fn slug(label: &str) -> String {
 }
 
 pub fn save_custom_morph(dir: &Path, m: &CustomMorph) -> Result<PathBuf> {
-    let mut text = format!(
-        "# oxycharacter-morph label={}\n# sparse deltas in metres: index dx dy dz\n",
-        m.label.replace('\n', " ")
-    );
-    for (i, d) in m.indices.iter().zip(&m.deltas) {
-        text.push_str(&format!("{i} {} {} {}\n", d.x, d.y, d.z));
-    }
     let path = dir.join(format!("{}.target", m.id));
-    oxb::write_atomic(&path, text.as_bytes())?;
+    oxb::write_atomic(&path, &encode_custom_morph(m)?)?;
     Ok(path)
 }
 
+/// Publish a new library item without replacing an existing file.
+pub fn save_new_custom_morph(dir: &Path, m: &CustomMorph) -> Result<()> {
+    let path = dir.join(format!("{}.target", m.id));
+    oxb::write_new_atomic(&path, &encode_custom_morph(m)?)
+}
+
+fn encode_custom_morph(m: &CustomMorph) -> Result<Vec<u8>> {
+    let mut text = format!(
+        "# oxycharacter-morph label={}\n# sparse deltas in metres: index dx dy dz\n",
+        m.label.replace(['\r', '\n'], " ")
+    );
+    if let Some(captured) = &m.captured {
+        text.push_str(CAPTURE_HEADER);
+        text.push_str(&serde_json::to_string(captured)?);
+        text.push('\n');
+    }
+    for (i, d) in m.indices.iter().zip(&m.deltas) {
+        text.push_str(&format!("{i} {} {} {}\n", d.x, d.y, d.z));
+    }
+    Ok(text.into_bytes())
+}
+
 /// Load every custom morph in `dir` (missing folder = none). Files that fail
-/// to parse or index past `vertex_count` are reported, not fatal.
-pub fn load_custom_morphs(dir: &Path, vertex_count: usize) -> (Vec<CustomMorph>, Vec<String>) {
+/// to parse or match the base asset are reported, not fatal.
+pub fn load_custom_morphs(
+    dir: &Path,
+    asset: &crate::CharacterAsset,
+) -> (Vec<CustomMorph>, Vec<String>) {
     let (mut ok, mut errors) = (Vec::new(), Vec::new());
     let Ok(rd) = std::fs::read_dir(dir) else {
         return (ok, errors);
@@ -274,16 +305,25 @@ pub fn load_custom_morphs(dir: &Path, vertex_count: usize) -> (Vec<CustomMorph>,
                     .map(|s| s.trim().to_owned())
                     .unwrap_or_else(|| id.clone());
                 let t = crate::target::parse(&src, &path.to_string_lossy())?;
-                if t.iter().any(|(i, _)| *i as usize >= vertex_count) {
-                    return Err(IoError::Invalid("vertex index past the base mesh".into()));
-                }
+                let captured = src
+                    .lines()
+                    .find_map(|l| l.strip_prefix(CAPTURE_HEADER))
+                    .map(serde_json::from_str)
+                    .transpose()?;
                 let (indices, deltas) = t.into_iter().unzip();
-                Ok(CustomMorph {
+                let morph = CustomMorph {
                     id: id.clone(),
                     label,
                     indices,
                     deltas,
-                })
+                    captured,
+                };
+                if !asset.accepts_custom_morph(&morph) {
+                    return Err(IoError::Invalid(
+                        "morph data does not match the character base".into(),
+                    ));
+                }
+                Ok(morph)
             });
         match res {
             Ok(m) => ok.push(m),
@@ -398,13 +438,50 @@ mod tests {
             label: "Big Nose!".into(),
             indices: vec![1, 3],
             deltas: vec![Vec3::X, Vec3::Y * 0.5],
+            captured: None,
         };
         assert_eq!(m.id, "big-nose");
         save_custom_morph(&dir, &m).unwrap();
-        let (loaded, errs) = load_custom_morphs(&dir, 4);
+        let mut asset = crate::CharacterAsset {
+            meta: Default::default(),
+            mesh: oxy_mesh::MorphableMesh {
+                base: oxy_mesh::Mesh::new(p, t.into_iter().flatten().collect()).unwrap(),
+                targets: Vec::new(),
+                aux: vec![Vec3::ZERO],
+            },
+            catalog: Default::default(),
+            rig: None,
+            render: None,
+        };
+        let mut captured = CustomMorph {
+            id: "my-shape".into(),
+            captured: Some(CapturedShape {
+                topology: asset.topology_fingerprint(),
+                aux_indices: vec![0],
+                aux_deltas: vec![Vec3::Y * 0.1234567],
+            }),
+            ..m.clone()
+        };
+        save_new_custom_morph(&dir, &captured).unwrap();
+        assert!(matches!(
+            save_new_custom_morph(&dir, &captured),
+            Err(IoError::Io(e)) if e.kind() == std::io::ErrorKind::AlreadyExists
+        ));
+        let (loaded, errs) = load_custom_morphs(&dir, &asset);
         assert!(errs.is_empty(), "{errs:?}");
+        assert_eq!(loaded, vec![m.clone(), captured.clone()]);
+
+        asset.mesh.base.indices.rotate_left(3);
+        let (loaded, errs) = load_custom_morphs(&dir, &asset);
+        assert_eq!(loaded, vec![m.clone()]);
+        assert_eq!(errs.len(), 1);
+
+        let invalid = captured.captured.as_mut().unwrap();
+        invalid.topology = asset.topology_fingerprint();
+        invalid.aux_indices[0] = 1;
+        save_custom_morph(&dir, &captured).unwrap();
+        let (loaded, errs) = load_custom_morphs(&dir, &asset);
         assert_eq!(loaded, vec![m]);
-        let (_, errs) = load_custom_morphs(&dir, 2);
         assert_eq!(errs.len(), 1);
         std::fs::remove_dir_all(dir).ok();
     }

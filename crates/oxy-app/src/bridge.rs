@@ -131,14 +131,52 @@ impl Editor {
     }
 
     pub fn load_custom_morphs(&mut self) {
-        let n = self.asset.mesh.base.vertex_count();
-        let (morphs, errors) = oxybrush::load_custom_morphs(&self.bridge.morph_dir, n);
+        let (morphs, errors) = oxybrush::load_custom_morphs(&self.bridge.morph_dir, &self.asset);
         for m in &morphs {
             self.register_custom_morph(m);
         }
         for e in errors {
             eprintln!("skipping custom morph {e}");
         }
+    }
+
+    pub fn capture_shape(&mut self, label: &str) -> oxy_io::Result<()> {
+        let label = label.trim();
+        if label.is_empty() || label.chars().count() > 80 || label.chars().any(char::is_control) {
+            return Err(oxy_io::IoError::Invalid(
+                "enter a name of 1–80 characters".into(),
+            ));
+        }
+        let stem = oxybrush::slug(label);
+        let mut morph = self
+            .asset
+            .capture_shape(&self.params, stem.clone(), label.into())?;
+        for suffix in 1.. {
+            if suffix != 1 {
+                morph.id = format!("{stem}-{suffix}");
+            }
+            if self
+                .asset
+                .catalog
+                .param(&format!("{CUSTOM_PREFIX}{}", morph.id))
+                .is_some()
+            {
+                continue;
+            }
+            match oxybrush::save_new_custom_morph(&self.bridge.morph_dir, &morph) {
+                Ok(()) => break,
+                Err(oxy_io::IoError::Io(e)) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(err) => return Err(err),
+            }
+        }
+        self.register_custom_morph(&morph);
+        self.selected = ("Custom".into(), oxybrush::CAPTURED_GROUP.into());
+        self.search.clear();
+        self.modified_only = false;
+        self.status = format!(
+            "Saved {label}. Set the slider to 1 on a default character to reuse this shape."
+        );
+        Ok(())
     }
 
     /// Write the current character to a new `.oxb`, start watching it and
@@ -281,6 +319,7 @@ impl Editor {
                         label: it.name,
                         indices,
                         deltas,
+                        captured: None,
                     };
                     if let Err(e) = oxybrush::save_custom_morph(&self.bridge.morph_dir, &m) {
                         self.status = format!("Could not save morph: {e}");
