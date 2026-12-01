@@ -245,6 +245,41 @@ fn starter_shoulders_lift_with_the_arm_if_available() {
         let normals = asset.mesh.base.compute_normals(&ev.body);
         let (body, _) = rig.skin_points(&ev.body, &normals, &bind, &posed);
         assert!(body.iter().all(|p| p.is_finite()));
+        if name == "T-pose" {
+            let head = rig.bone_index("head").unwrap();
+            let head_y = bind[head].w_axis.y;
+            for side in ["L", "R"] {
+                let clavicle = rig.bone_index(&format!("clavicle.{side}")).unwrap();
+                let arm = rig.bone_index(&format!("upperarm01.{side}")).unwrap();
+                let inner = bind[clavicle].w_axis;
+                let shoulder = bind[arm].w_axis;
+                let span = shoulder.x - inner.x;
+                let mut sampled = 0;
+                for [a, b, c] in asset.mesh.base.triangles() {
+                    for (i, j) in [(a, b), (b, c), (c, a)] {
+                        let (i, j) = (i as usize, j as usize);
+                        let mid = (ev.body[i] + ev.body[j]) * 0.5;
+                        let lateral = (mid.x - inner.x) / span;
+                        if !(0.32..0.9).contains(&lateral)
+                            || !(shoulder.y - 0.025..head_y - 0.025).contains(&mid.y)
+                        {
+                            continue;
+                        }
+                        let rest_length = ev.body[i].distance(ev.body[j]);
+                        if rest_length < 0.001 {
+                            continue;
+                        }
+                        sampled += 1;
+                        let stretch = body[i].distance(body[j]) / rest_length;
+                        assert!(
+                            (0.65..1.55).contains(&stretch),
+                            "{side} neckline edge {i}-{j} changed by a factor of {stretch}"
+                        );
+                    }
+                }
+                assert!(sampled > 100, "missing neckline coverage on {side}");
+            }
+        }
     }
 }
 

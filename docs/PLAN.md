@@ -114,8 +114,9 @@ portable to another renderer later.
 - Joint orientations recomputed from child positions with a fixed roll reference (keeps the rig "game-standard").
 - Bind pose recomputed → inverse bind matrices regenerated for export.
 - Skin weights stay valid because topology never changes. The starter import
-  smooths the shoulder weights along body-face edges before selecting the top
-  four influences. Preview poses and T-pose export share the clavicle
+  tapers arm influence toward the clavicle near the neck and smooths weights
+  where the shoulders and underarms meet the torso. It uses body polygon
+  edges before selecting the top four influences. Preview poses and T-pose export share the clavicle
   correction in the rig crate.
 
 ### 3.4 Clothing / hair conforming (`oxy-fit`)

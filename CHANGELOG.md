@@ -22,6 +22,8 @@ development branch. Publishing a version is a git tag; see
 - Optional desktop shortcut in the Windows setup wizard.
 
 ### Fixed
+- Reduce neck and underarm pinching in raised-arm poses with smoother
+  starter-body skin weights.
 - Keep the viewport steady when moving across morph sliders. The toolbar’s
   Quick adjust popover shows the last morph under the pointer.
 - Keep the shelf and inspector within the window as it narrows or shortens.
