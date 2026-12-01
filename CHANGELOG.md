@@ -7,6 +7,8 @@ development branch. Publishing a version is a git tag; see
 ## [Unreleased]
 
 ### Added
+- Search the Pose bone picker by name. Imported rigs show readable joint
+  labels and support **Mirror pose**.
 - Open supported `.ccAvatar` bodies directly in Pose. Save the mesh, rig and
   joint edits together in an `.oxyc` project.
 - Extract a poseable body from a supported native avatar with

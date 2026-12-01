@@ -173,23 +173,29 @@ pub fn follow_arm_elevation(
     }
 }
 
-/// Reflect a pose across the character's X=0 plane, swapping paired .L/.R
-/// bones. Each rotation is expressed in the opposite bone's bind frame.
+fn mirror_partner(rig: &Rig, index: usize) -> Option<usize> {
+    let name = &rig.bones[index].name;
+    if let Some(stem) = name.strip_prefix("CC_Base_L_") {
+        rig.bone_index(&format!("CC_Base_R_{stem}"))
+    } else if let Some(stem) = name.strip_prefix("CC_Base_R_") {
+        rig.bone_index(&format!("CC_Base_L_{stem}"))
+    } else if let Some(stem) = name.strip_suffix(".L") {
+        rig.bone_index(&format!("{stem}.R"))
+    } else if let Some(stem) = name.strip_suffix(".R") {
+        rig.bone_index(&format!("{stem}.L"))
+    } else {
+        Some(index)
+    }
+}
+
+/// Reflect a pose across the character's X=0 plane, swapping paired bones.
+/// Each rotation is expressed in the opposite bone's bind frame.
 /// Center bones reflect in place, and unpaired side bones keep their rotation.
 pub fn mirror(rig: &Rig, bind: &[Mat4], local: &[Quat]) -> Vec<Quat> {
     let frames: Vec<_> = bind.iter().map(Quat::from_mat4).collect();
-    rig.bones
-        .iter()
-        .enumerate()
-        .map(|(index, bone)| {
-            let partner = if let Some(stem) = bone.name.strip_suffix(".L") {
-                rig.bone_index(&format!("{stem}.R"))
-            } else if let Some(stem) = bone.name.strip_suffix(".R") {
-                rig.bone_index(&format!("{stem}.L"))
-            } else {
-                Some(index)
-            };
-            let Some(source) = partner else {
+    (0..rig.bones.len())
+        .map(|index| {
+            let Some(source) = mirror_partner(rig, index) else {
                 return local[index];
             };
             let frame = frames[source];
@@ -255,45 +261,55 @@ mod tests {
 
     #[test]
     fn mirror_swaps_side_rotations_in_their_bind_frames() {
-        let rig = Rig {
-            bones: ["arm.L", "arm.R", "spine", "unpaired.L"]
-                .into_iter()
-                .map(|name| Bone {
-                    name: name.into(),
-                    parent: None,
-                    head: 0,
-                    tail: 0,
-                    roll_plane: None,
-                })
-                .collect(),
-            ..Default::default()
-        };
-        let bind = [
-            Mat4::from_rotation_x(0.3),
-            Mat4::from_rotation_y(0.6),
-            Mat4::IDENTITY,
-            Mat4::IDENTITY,
-        ];
-        let local = [
-            Quat::from_rotation_z(0.8),
-            Quat::IDENTITY,
-            Quat::from_rotation_y(0.4),
-            Quat::from_rotation_z(0.1),
-        ];
-        let reflected = mirror(&rig, &bind, &local);
-        let reflect = |v: Vec3| Vec3::new(-v.x, v.y, v.z);
-        let world_left = bind[0] * Mat4::from_quat(local[0]) * bind[0].inverse();
-        let world_right = bind[1] * Mat4::from_quat(reflected[1]) * bind[1].inverse();
-        for v in [Vec3::X, Vec3::Y, Vec3::Z] {
-            assert!(world_right
-                .transform_vector3(v)
-                .abs_diff_eq(reflect(world_left.transform_vector3(reflect(v))), 1e-5));
-        }
-        assert!(reflected[0].abs_diff_eq(Quat::IDENTITY, 1e-6));
-        assert!(reflected[2].abs_diff_eq(local[2].conjugate(), 1e-6));
-        assert_eq!(reflected[3], local[3]);
-        for (original, restored) in local.into_iter().zip(mirror(&rig, &bind, &reflected)) {
-            assert!(original.abs_diff_eq(restored, 1e-6));
+        for names in [
+            ["arm.L", "arm.R", "spine", "unpaired.L"],
+            [
+                "CC_Base_L_Upperarm",
+                "CC_Base_R_Upperarm",
+                "CC_Base_Spine01",
+                "CC_Base_L_Unpaired",
+            ],
+        ] {
+            let rig = Rig {
+                bones: names
+                    .into_iter()
+                    .map(|name| Bone {
+                        name: name.into(),
+                        parent: None,
+                        head: 0,
+                        tail: 0,
+                        roll_plane: None,
+                    })
+                    .collect(),
+                ..Default::default()
+            };
+            let bind = [
+                Mat4::from_rotation_x(0.3),
+                Mat4::from_rotation_y(0.6),
+                Mat4::IDENTITY,
+                Mat4::IDENTITY,
+            ];
+            let local = [
+                Quat::from_rotation_z(0.8),
+                Quat::IDENTITY,
+                Quat::from_rotation_y(0.4),
+                Quat::from_rotation_z(0.1),
+            ];
+            let reflected = mirror(&rig, &bind, &local);
+            let reflect = |v: Vec3| Vec3::new(-v.x, v.y, v.z);
+            let world_left = bind[0] * Mat4::from_quat(local[0]) * bind[0].inverse();
+            let world_right = bind[1] * Mat4::from_quat(reflected[1]) * bind[1].inverse();
+            for v in [Vec3::X, Vec3::Y, Vec3::Z] {
+                assert!(world_right
+                    .transform_vector3(v)
+                    .abs_diff_eq(reflect(world_left.transform_vector3(reflect(v))), 1e-5));
+            }
+            assert!(reflected[0].abs_diff_eq(Quat::IDENTITY, 1e-6));
+            assert!(reflected[2].abs_diff_eq(local[2].conjugate(), 1e-6));
+            assert_eq!(reflected[3], local[3]);
+            for (original, restored) in local.into_iter().zip(mirror(&rig, &bind, &reflected)) {
+                assert!(original.abs_diff_eq(restored, 1e-6));
+            }
         }
     }
 

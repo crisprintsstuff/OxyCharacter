@@ -56,6 +56,7 @@ pub fn ui_system(
             state.right_mode = RightMode::Morph;
         }
         state.quick_morph = None;
+        state.reset_bone_picker();
         state.accessory_focus = None;
         state.wardrobe_focus = None;
         let (lo, hi) = oxy_io::makehuman::bounds(&ed.asset.mesh.base.positions);
@@ -1007,7 +1008,7 @@ fn lower_card(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState, scroll: b
         RightMode::Morph => ui::morph_sliders(ui, ed),
         RightMode::Material => ui::material_properties(ui, ed, state.material_section),
         RightMode::Face => ui::face_properties(ui, ed),
-        RightMode::Pose => ui::pose_properties(ui, ed),
+        RightMode::Pose => ui::pose_properties(ui, ed, state),
         RightMode::Export => ui::export_controls(ui, ed),
     });
 }

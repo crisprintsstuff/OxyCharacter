@@ -247,11 +247,10 @@ averages of points that the morph targets move, including sculpts brought
 back from OxyBrush.
 
 - **Pose** mode: preview poses (*Rest/A-pose, T-pose, Relaxed, Wave, Stride*)
-  with linear-blend skinning. Use **Bone** to select and highlight a joint in
-  the skeleton overlay, or click a bone directly with **Show skeleton** enabled.
-  Drag a colored rotation ring in the viewport or type its local X, Y and Z
-  offsets in the panel. Drag on empty space to orbit. **Mirror pose** flips
-  the current body pose left to right, including preset rotations and offsets.
+  with linear-blend skinning. Open **Bone** to search by joint name, or
+  click a bone in the viewport with **Show skeleton** enabled. Drag a
+  rotation ring or enter local X, Y and Z offsets. **Mirror pose** flips
+  rotations left to right on the default rig and supported imported avatars.
   Offsets layer over the selected preset, support undo and redo, and are saved
   with the project. Use **Reset bone** or **Reset all rotations** to remove
   offsets. **Export** mode has its own bind-pose setting.

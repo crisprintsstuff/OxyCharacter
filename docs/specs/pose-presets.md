@@ -13,3 +13,14 @@ other installation’s user `poses/` folder and restart the editor.
 Presets store a built-in starting pose and bone-local rotations. Compatible
 characters solve the starting pose for their own proportions. Expressions,
 gaze, clothing and export settings remain independent.
+
+## Finding and mirroring bones
+
+The **Bone** picker filters by bone name. For imported avatars it also
+matches readable labels such as **Left Upper Arm**. Type part of a name or
+several words, then click a result or press Enter to choose the first match.
+Selecting a bone also highlights it in the viewport.
+
+**Mirror pose** swaps paired left and right rotations on the default rig
+and on supported imported avatar rigs. It reflects center joints in place
+and preserves unpaired side joints. The whole mirror is one undo step.

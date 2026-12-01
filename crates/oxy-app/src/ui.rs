@@ -6,6 +6,8 @@
 //! Dialogs for projects and the OxyBrush bridge stay here so file-dialog work
 //! can land without rewriting the chrome.
 
+use std::borrow::Cow;
+
 use bevy::prelude::*;
 use bevy_egui::egui;
 use egui::{Color32, RichText, Sense, Stroke, Vec2};
@@ -22,6 +24,8 @@ pub struct UiState {
     pub pointer_busy: bool,
     pub styled: bool,
     pub base_revision: u64,
+    pub bone_search: String,
+    pub bone_picker_open: bool,
     /// Set when the user confirms an export path; the export system consumes it.
     pub export_path: Option<std::path::PathBuf>,
     pub dialogs: file_dialog::FileDialogState,
@@ -46,6 +50,13 @@ pub struct UiState {
     /// Which accessory card the shelf is editing.
     pub accessory_focus: Option<usize>,
     pub plugins: crate::plugins::PluginState,
+}
+
+impl UiState {
+    pub fn reset_bone_picker(&mut self) {
+        self.bone_search.clear();
+        self.bone_picker_open = false;
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -1029,7 +1040,116 @@ pub(crate) fn face_properties(ui: &mut egui::Ui, ed: &mut Editor) {
     }
 }
 
-pub(crate) fn pose_properties(ui: &mut egui::Ui, ed: &mut Editor) {
+fn bone_label(name: &str) -> Cow<'_, str> {
+    if name == "RL_BoneRoot" {
+        return "Root".into();
+    }
+    let Some(stem) = name.strip_prefix("CC_Base_") else {
+        return name.into();
+    };
+    let (prefix, stem) = if let Some(stem) = stem.strip_prefix("L_") {
+        ("Left ", stem)
+    } else if let Some(stem) = stem.strip_prefix("R_") {
+        ("Right ", stem)
+    } else {
+        ("", stem)
+    };
+    let mut label = String::from(prefix);
+    let stem = if let Some(rest) = stem.strip_prefix("Upperarm") {
+        Cow::Owned(format!("UpperArm{rest}"))
+    } else {
+        Cow::Borrowed(stem)
+    };
+    let mut previous = ' ';
+    for c in stem.chars() {
+        if (previous.is_ascii_lowercase() && c.is_ascii_uppercase())
+            || (previous.is_ascii_alphabetic() && c.is_ascii_digit())
+        {
+            label.push(' ');
+        }
+        label.push(if c == '_' { ' ' } else { c });
+        previous = c;
+    }
+    label.into()
+}
+
+fn bone_matches(name: &str, label: &str, query: &str) -> bool {
+    if query.trim().is_empty() {
+        return true;
+    }
+    let name = name.to_ascii_lowercase();
+    let label = label.to_ascii_lowercase();
+    query
+        .split_whitespace()
+        .all(|term| name.contains(term) || label.contains(term))
+}
+
+fn bone_picker(
+    ui: &mut egui::Ui,
+    rig: &oxy_rig::Rig,
+    state: &mut UiState,
+    selection: &mut Option<usize>,
+) {
+    let was_open = state.bone_picker_open;
+    let search = &mut state.bone_search;
+    let current = selection
+        .and_then(|index| rig.bones.get(index))
+        .map_or(Cow::Borrowed("Select a bone"), |bone| {
+            bone_label(&bone.name)
+        });
+    let popup = egui::ComboBox::from_id_salt("pose-bone")
+        .selected_text(current.as_ref())
+        .width(ui.available_width().min(240.0))
+        .truncate()
+        .height(265.0)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show_ui(ui, |ui| {
+            if !was_open {
+                search.clear();
+            }
+            let field = ui.add(
+                egui::TextEdit::singleline(search)
+                    .hint_text("Search bones…")
+                    .desired_width(f32::INFINITY),
+            );
+            if !was_open {
+                field.request_focus();
+            }
+            let query = search.to_ascii_lowercase();
+            let mut first = None;
+            egui::ScrollArea::vertical()
+                .max_height(210.0)
+                .show(ui, |ui| {
+                    for (index, bone) in rig.bones.iter().enumerate() {
+                        let label = bone_label(&bone.name);
+                        if !bone_matches(&bone.name, &label, &query) {
+                            continue;
+                        }
+                        first.get_or_insert(index);
+                        if ui
+                            .selectable_label(*selection == Some(index), label.as_ref())
+                            .on_hover_text(&bone.name)
+                            .clicked()
+                        {
+                            *selection = Some(index);
+                            ui.close();
+                        }
+                    }
+                    if first.is_none() {
+                        ui.label(RichText::new("No matching bones").color(TEXT_DIM));
+                    }
+                });
+            if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                if let Some(index) = first {
+                    *selection = Some(index);
+                    ui.close();
+                }
+            }
+        });
+    state.bone_picker_open = popup.inner.is_some();
+}
+
+pub(crate) fn pose_properties(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
     let Some(rig) = &ed.asset.rig else {
         ui.label(
             RichText::new(
@@ -1046,27 +1166,14 @@ pub(crate) fn pose_properties(ui: &mut egui::Ui, ed: &mut Editor) {
     );
     ui.checkbox(&mut ed.show_skeleton, "Show skeleton");
     let mirror = ui
-        .add_enabled(
-            !ed.session().has_embedded_base(),
-            egui::Button::new("Mirror pose"),
-        )
+        .button("Mirror pose")
         .on_hover_text("Flip the current pose left to right")
         .clicked();
     ui.separator();
 
     ui.label("Bone");
     let mut selection = ed.selected_bone;
-    let current = selection
-        .and_then(|index| rig.bones.get(index))
-        .map_or("Select a bone", |bone| bone.name.as_str());
-    egui::ComboBox::from_id_salt("pose-bone")
-        .selected_text(current)
-        .height(280.0)
-        .show_ui(ui, |ui| {
-            for (index, bone) in rig.bones.iter().enumerate() {
-                ui.selectable_value(&mut selection, Some(index), &bone.name);
-            }
-        });
+    bone_picker(ui, rig, state, &mut selection);
     if selection != ed.selected_bone {
         ed.selected_bone = selection;
         ed.show_skeleton = true;
@@ -1499,6 +1606,22 @@ pub(crate) fn material_properties(ui: &mut egui::Ui, ed: &mut Editor, section: M
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bone_filter_accepts_readable_and_original_names() {
+        let raw = "CC_Base_L_UpperarmTwist01";
+        let label = bone_label(raw);
+        assert_eq!(label, "Left Upper Arm Twist 01");
+        assert_eq!(bone_label("CC_Base_R_Forearm"), "Right Forearm");
+        assert_eq!(bone_label("CC_Base_Spine01"), "Spine 01");
+        assert_eq!(bone_label("RL_BoneRoot"), "Root");
+        assert_eq!(bone_label("upperarm01.L"), "upperarm01.L");
+        assert!(bone_matches(raw, &label, "left upper arm"));
+        assert!(bone_matches(raw, &label, "cc_base_l_upperarm"));
+        assert!(bone_matches(raw, &label, "twist 01"));
+        assert!(!bone_matches(raw, &label, "right arm"));
+        assert!(bone_matches(raw, &label, " "));
+    }
 
     #[test]
     fn mode_switch_lists_the_existing_editors() {
