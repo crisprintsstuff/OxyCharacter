@@ -306,6 +306,53 @@ fn body_neighbors(faces: &[&[u32]], remap: &[u32], count: usize) -> Vec<Vec<usiz
     neighbors
 }
 
+/// Keep upper-arm rotation from pulling the base of the neck. Blend to the
+/// clavicle across the medial half of the distance toward the shoulder pivot.
+fn taper_medial_arm_weights(
+    rig: &Rig,
+    body: &[Vec3],
+    aux: &[Vec3],
+    weights: &mut [Vec<(u16, f32)>],
+) {
+    let joints = rig.joint_positions(body, aux);
+    for (clavicle, upper, twist) in [
+        ("clavicle.L", "upperarm01.L", "upperarm02.L"),
+        ("clavicle.R", "upperarm01.R", "upperarm02.R"),
+    ] {
+        let (Some(clavicle), Some(upper), Some(twist)) = (
+            rig.bone_index(clavicle),
+            rig.bone_index(upper),
+            rig.bone_index(twist),
+        ) else {
+            continue;
+        };
+        let inner_x = joints[rig.bones[clavicle].head].x;
+        let span = joints[rig.bones[upper].head].x - inner_x;
+        if !span.is_finite() || span.abs() < 1e-5 {
+            continue;
+        }
+        for (point, row) in body.iter().zip(weights.iter_mut()) {
+            let lateral = (point.x - inner_x) / span;
+            let t = ((lateral - 0.35) / 0.4).clamp(0.0, 1.0);
+            let arm_scale = t * t * (3.0 - 2.0 * t);
+            let mut to_clavicle = 0.0;
+            for (bone, weight) in row.iter_mut() {
+                if *bone as usize == upper || *bone as usize == twist {
+                    to_clavicle += *weight * (1.0 - arm_scale);
+                    *weight *= arm_scale;
+                }
+            }
+            if to_clavicle > 0.0 {
+                if let Some((_, weight)) = row.iter_mut().find(|(b, _)| *b as usize == clavicle) {
+                    *weight += to_clavicle;
+                } else {
+                    row.push((clavicle as u16, to_clavicle));
+                }
+            }
+        }
+    }
+}
+
 /// Smooth the starter weights before the export's four-influence limit.
 fn soften_shoulders(bones: &[Bone], neighbors: &[Vec<usize>], weights: &mut [Vec<(u16, f32)>]) {
     let shoulder_joints: Vec<bool> = bones
@@ -317,7 +364,26 @@ fn soften_shoulders(bones: &[Bone], neighbors: &[Vec<usize>], weights: &mut [Vec
             )
         })
         .collect();
-    if !shoulder_joints.contains(&true) {
+    let upper_arms: Vec<_> = bones
+        .iter()
+        .map(|bone| {
+            matches!(
+                bone.name.as_str(),
+                "upperarm01.L" | "upperarm02.L" | "upperarm01.R" | "upperarm02.R"
+            )
+        })
+        .collect();
+    let torso: Vec<_> = bones
+        .iter()
+        .zip(&shoulder_joints)
+        .map(|(bone, shoulder)| {
+            *shoulder
+                || bone.name.starts_with("spine")
+                || bone.name.starts_with("neck")
+                || bone.name.starts_with("breast.")
+        })
+        .collect();
+    if !shoulder_joints.contains(&true) && !upper_arms.contains(&true) {
         return;
     }
     let mut current = weights.to_vec();
@@ -330,10 +396,17 @@ fn soften_shoulders(bones: &[Bone], neighbors: &[Vec<usize>], weights: &mut [Vec
     let support: Vec<f32> = current
         .iter()
         .map(|row| {
-            row.iter()
-                .filter(|&&(bone, _)| shoulder_joints[bone as usize])
-                .map(|p| p.1)
-                .sum()
+            let sum_where = |bones: &[bool]| {
+                row.iter()
+                    .filter(|&&(bone, _)| bones[bone as usize])
+                    .map(|p| p.1)
+                    .sum::<f32>()
+            };
+            // The armpit blends the upper arm directly into the chest, often
+            // with little or no clavicle influence. Pure arm weights stay out
+            // of the mask so smoothing does not spread toward the elbow.
+            let underarm = sum_where(&upper_arms).min(sum_where(&torso));
+            sum_where(&shoulder_joints).max(underarm)
         })
         .collect();
     let active: Vec<_> = neighbors
@@ -516,10 +589,6 @@ fn read_rig(
             }
         }
     }
-    let neighbors = body_neighbors(body_faces, remap, body.len());
-    soften_shoulders(&bones, &neighbors, &mut pairs);
-    let skin = pairs.into_iter().map(Influence::from_pairs).collect();
-
     // Aux points follow their nearest body vertices for morphs that don't move them.
     let aux_from_body = aux
         .iter()
@@ -537,13 +606,17 @@ fn read_rig(
         })
         .collect();
 
-    let rig = Rig {
+    let mut rig = Rig {
         name: skel["name"].as_str().unwrap_or("skeleton").to_owned(),
         joints,
         bones,
-        skin,
+        skin: Vec::new(),
         aux_from_body,
     };
+    let neighbors = body_neighbors(body_faces, remap, body.len());
+    taper_medial_arm_weights(&rig, body, aux, &mut pairs);
+    soften_shoulders(&rig.bones, &neighbors, &mut pairs);
+    rig.skin = pairs.into_iter().map(Influence::from_pairs).collect();
     rig.validate(body.len(), aux.len())
         .map_err(|e| bad(&e.to_string()))?;
     Ok(Some(rig))
@@ -784,6 +857,30 @@ pub fn bounds(p: &[Vec3]) -> (Vec3, Vec3) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn smooths_mixed_underarm_weights_without_clavicle_weights() {
+        let bones = ["upperarm01.L", "spine01", "lowerarm01.L"].map(|name| Bone {
+            name: name.into(),
+            parent: None,
+            head: 0,
+            tail: 0,
+            roll_plane: None,
+        });
+        let neighbors = [vec![1], vec![0, 2], vec![1, 3], vec![2, 4], vec![3]];
+        let mut weights = [
+            vec![(1, 1.0)],
+            vec![(0, 0.5), (1, 0.5)],
+            vec![(0, 1.0)],
+            vec![(0, 0.5), (2, 0.5)],
+            vec![(2, 1.0)],
+        ];
+        let distal = weights[3..].to_vec();
+        soften_shoulders(&bones, &neighbors, &mut weights);
+        assert!(weights[0].iter().any(|&(b, w)| b == 0 && w > 0.0));
+        assert!(weights[2].iter().any(|&(b, w)| b == 1 && w > 0.0));
+        assert_eq!(&weights[3..], distal);
+    }
 
     #[test]
     fn softens_the_shoulder_transition_without_spreading_across_the_body() {
