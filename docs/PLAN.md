@@ -97,7 +97,9 @@ portable to another renderer later.
 The optional Character Creator Python adapter uses the existing plugin host
 for supported calls. Native file investigation starts with a bounded header
 probe and matched authoring and export fixtures. The named body and local
-sculpt caches produce separate static bundles. See [ADR 0017](adr/0017-native-avatar-body.md),
+sculpt caches produce separate bundles. The body's native pose and skin
+can be recovered from its linked skin palette. See
+[ADR 0018](adr/0018-native-avatar-skin.md), [ADR 0017](adr/0017-native-avatar-body.md),
 [ADR 0015](adr/0015-character-creator-python-adapter.md) and
 [the interoperability spec](specs/cc-interop.md).
 

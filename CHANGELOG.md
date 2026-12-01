@@ -7,6 +7,8 @@ development branch. Publishing a version is a git tag; see
 ## [Unreleased]
 
 ### Added
+- Extract a poseable body from a supported native avatar with
+  `oxy extract-cc-rig`, including its bone hierarchy and skin weights.
 - Extract the static body from a supported native avatar with
   `oxy extract-cc-body`.
 - Extract a supported embedded sculpt from a native avatar into a static
