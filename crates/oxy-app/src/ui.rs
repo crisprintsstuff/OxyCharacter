@@ -26,7 +26,9 @@ pub struct UiState {
     pub dialogs: file_dialog::FileDialogState,
     pub right_mode: RightMode,
     pub commands: Option<crate::commands::Palette>,
-    pub capture: Option<CaptureDialog>,
+    pub name_dialog: Option<NameDialog>,
+    pub saved_poses: bool,
+    pub delete_pose: Option<usize>,
     /// Window menu hides the shelf. Rail buttons for presets, skin and
     /// accessories show it again. Default (false) keeps the shelf open.
     pub shelf_collapsed: bool,
@@ -45,63 +47,103 @@ pub struct UiState {
     pub plugins: crate::plugins::PluginState,
 }
 
-#[derive(Default)]
-pub struct CaptureDialog {
+#[derive(Clone, Copy)]
+pub enum NameKind {
+    Morph,
+    Pose,
+}
+
+pub struct NameDialog {
+    kind: NameKind,
     name: String,
     error: Option<String>,
     focused: bool,
 }
 
-pub(crate) fn capture_dialog(ctx: &egui::Context, ed: &mut Editor, state: &mut UiState) {
-    let Some(capture) = state.capture.as_mut() else {
+impl NameDialog {
+    pub fn new(kind: NameKind) -> Self {
+        Self {
+            kind,
+            name: String::new(),
+            error: None,
+            focused: false,
+        }
+    }
+}
+
+pub(crate) fn name_dialog(ctx: &egui::Context, ed: &mut Editor, state: &mut UiState) {
+    let Some(dialog) = state.name_dialog.as_mut() else {
         return;
     };
-    let response = egui::Modal::new("capture-shape".into()).show(ctx, |ui| {
-        ui.set_width(320.0);
-        ui.heading("Capture shape as morph");
-        ui.label(
+    let (heading, instruction, hint, action) = match dialog.kind {
+        NameKind::Morph => (
+            "Capture shape as morph",
             "Save a slider that starts at zero. On a default character, set it to 1 to reproduce this shape.",
-        );
+            "Morph name",
+            "Capture",
+        ),
+        NameKind::Pose => (
+            "Save pose",
+            "Save the current pose and joint rotations for use in other projects.",
+            "Pose name",
+            "Save",
+        ),
+    };
+    let response = egui::Modal::new(egui::Id::new(("named-asset", heading))).show(ctx, |ui| {
+        ui.set_width(320.0);
+        ui.heading(heading);
+        ui.label(instruction);
         ui.add_space(6.0);
         let name = ui.add(
-            egui::TextEdit::singleline(&mut capture.name)
-                .hint_text("Morph name")
+            egui::TextEdit::singleline(&mut dialog.name)
+                .hint_text(hint)
                 .char_limit(80)
                 .desired_width(f32::INFINITY),
         );
         if name.changed() {
-            capture.error = None;
+            dialog.error = None;
         }
         let submit = name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if !capture.focused {
+        if !dialog.focused {
             name.request_focus();
-            capture.focused = true;
+            dialog.focused = true;
         }
-        if let Some(error) = &capture.error {
+        if let Some(error) = &dialog.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            let ready = !capture.name.trim().is_empty();
-            let save = ui
-                .add_enabled(ready, egui::Button::new("Capture"))
-                .clicked();
+            let ready = !dialog.name.trim().is_empty();
+            let save = ui.add_enabled(ready, egui::Button::new(action)).clicked();
             let cancel = ui.button("Cancel").clicked();
             (ready && (submit || save), cancel)
         })
         .inner
     });
     if response.should_close() || response.inner.1 {
-        state.capture = None;
+        state.name_dialog = None;
     } else if response.inner.0 {
-        match ed.capture_shape(&capture.name) {
+        let result = match dialog.kind {
+            NameKind::Morph => ed.capture_shape(&dialog.name),
+            NameKind::Pose => ed.save_pose_preset(&dialog.name),
+        };
+        match result {
             Ok(()) => {
-                ed.commit_history_labelled("Capture shape");
-                state.capture = None;
-                state.right_mode = RightMode::Morph;
+                state.right_mode = match dialog.kind {
+                    NameKind::Morph => {
+                        ed.commit_history_labelled("Capture shape");
+                        RightMode::Morph
+                    }
+                    NameKind::Pose => {
+                        state.saved_poses = true;
+                        RightMode::Pose
+                    }
+                };
+                state.name_dialog = None;
                 state.inspector_collapsed = false;
             }
-            Err(error) => capture.error = Some(error.to_string()),
+            Err(oxy_io::IoError::Invalid(message)) => dialog.error = Some(message),
+            Err(error) => dialog.error = Some(error.to_string()),
         }
     }
 }
@@ -770,7 +812,7 @@ pub(crate) fn bridge_windows(ctx: &egui::Context, ed: &mut Editor) {
     }
 }
 
-pub(crate) fn pose_list(ui: &mut egui::Ui, ed: &mut Editor) {
+pub(crate) fn pose_list(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
     if ed.asset.rig.is_none() {
         ui.label(
             RichText::new(
@@ -780,10 +822,84 @@ pub(crate) fn pose_list(ui: &mut egui::Ui, ed: &mut Editor) {
         );
         return;
     }
+    ui.horizontal(|ui| {
+        ui.selectable_value(&mut state.saved_poses, false, "Built-in");
+        ui.selectable_value(&mut state.saved_poses, true, "Saved");
+    });
+    ui.add_space(4.0);
+    if state.saved_poses {
+        saved_pose_list(ui, ed, state);
+        return;
+    }
     for (i, p) in oxy_rig::pose::PRESETS.iter().enumerate() {
         if theme::selectable_row(ui, i, p.name, "", ed.pose == i).clicked() {
             ed.set_pose(i);
         }
+    }
+}
+
+fn saved_pose_list(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
+    let session = ed.session();
+    if session.skipped_poses > 0 {
+        ui.label(format!(
+            "Could not read {} saved pose file(s).",
+            session.skipped_poses
+        ));
+    }
+    if session.saved_poses.is_empty() {
+        ui.label(RichText::new("Use Save pose… to add a preset.").color(TEXT_DIM));
+    }
+    let current = oxy_rig::pose::PRESETS[ed.pose].name;
+    let mut apply = None;
+    for (index, entry) in session.saved_poses.iter().enumerate() {
+        let preset = &entry.preset;
+        let active = preset.base == current && preset.offsets == ed.pose_offsets;
+        let row = theme::selectable_row(ui, &entry.path, &preset.name, "", active).on_hover_text(
+            format!("{} · {} edited joints", preset.base, preset.offsets.len()),
+        );
+        if row.clicked() {
+            apply = Some(index);
+        }
+        row.context_menu(|ui| {
+            if ui.button("Delete saved pose…").clicked() {
+                state.delete_pose = Some(index);
+                ui.close();
+            }
+        });
+    }
+    if let Some(Err(error)) = apply.map(|index| ed.apply_pose_preset(index)) {
+        ed.status = match error {
+            oxy_io::IoError::Invalid(message) => message,
+            other => format!("Could not apply pose: {other}"),
+        };
+    }
+}
+
+pub(crate) fn delete_pose_dialog(ctx: &egui::Context, ed: &mut Editor, state: &mut UiState) {
+    let Some(index) = state.delete_pose else {
+        return;
+    };
+    let Some(entry) = ed.session().saved_poses.get(index) else {
+        state.delete_pose = None;
+        return;
+    };
+    let response = egui::Modal::new("delete-saved-pose".into()).show(ctx, |ui| {
+        ui.set_width(320.0);
+        ui.heading("Delete saved pose?");
+        ui.label(format!(
+            "Remove {} from your saved poses.",
+            entry.preset.name
+        ));
+        ui.horizontal(|ui| (ui.button("Delete").clicked(), ui.button("Cancel").clicked()))
+            .inner
+    });
+    if response.inner.0 {
+        if let Err(error) = ed.delete_pose_preset(index) {
+            ed.status = format!("Could not delete pose: {error}");
+        }
+        state.delete_pose = None;
+    } else if response.should_close() || response.inner.1 {
+        state.delete_pose = None;
     }
 }
 

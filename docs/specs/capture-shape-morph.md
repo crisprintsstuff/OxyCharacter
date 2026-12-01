@@ -18,6 +18,6 @@ can include captured morphs.
 |---|---|---|
 | Body shaping and reuse | Live body and face sliders, rig refitting, sculpt round-trip | Save authored shapes as sliders in this change. Direct viewport region shaping remains open. |
 | Clothing authoring | Built-in wardrobe, importable packages, fitting, skin weights and hide-under | Streamline importing a loose OBJ garment, reviewing its fit and saving it to the library. Add local controls for intersections and layering. |
-| Pose authoring | Rig overlay, direct bone rotation, pose mirroring and project storage | Save and apply authored poses independently of projects. |
+| Pose authoring | Rig overlay, direct bone rotation, mirroring and [saved poses](pose-presets.md) | Retarget poses across different rigs. |
 | Surface authoring | Procedural skin layers, eye controls and texture bake | Import and edit local detail layers such as makeup or scars. |
 | Production export | Rigged glTF, facial blendshapes and material textures | Add LODs, texture atlases and engine presets under M7. |

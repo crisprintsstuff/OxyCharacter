@@ -7,6 +7,8 @@ development branch. Publishing a version is a git tag; see
 ## [Unreleased]
 
 ### Added
+- **Save pose…** creates reusable named poses from the current starting pose
+  and joint rotations. Apply them from **Poses → Saved** in one undo step.
 - **Capture shape…** saves the current body shape and fitted joint positions
   to the local library as a reusable morph slider.
 - Hide the inspector from the workspace bar or Find command. Scroll the

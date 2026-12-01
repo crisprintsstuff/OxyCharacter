@@ -118,6 +118,9 @@ portable to another renderer later.
   where the shoulders and underarms meet the torso. It uses body polygon
   edges before selecting the top four influences. Preview poses and T-pose export share the clavicle
   correction in the rig crate.
+- Saved poses reuse the built-in pose and local rotations already stored in a
+  project. A library entry checks the rig layout before copying its pose
+  into the document. See [ADR 0014](adr/0014-reusable-pose-presets.md).
 
 ### 3.4 Clothing / hair conforming (`oxy-fit`)
 1. **Bind** (once per asset, at authoring time): for every garment vertex, find the closest point on the *base* body (BVH), store `(triangle, barycentrics, signed offset along normal, local tangent frame)`.

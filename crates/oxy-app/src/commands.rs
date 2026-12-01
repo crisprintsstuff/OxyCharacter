@@ -29,6 +29,8 @@ enum Action {
     Redo,
     SendToOxyBrush,
     CaptureShape,
+    SavePose,
+    SavedPoses,
     FrameBody,
     FrameHead,
     Skeleton,
@@ -57,6 +59,8 @@ const COMMANDS: &[(&str, Action)] = &[
     ("Frame head", Action::FrameHead),
     ("Toggle skeleton", Action::Skeleton),
     ("Mirror pose", Action::MirrorPose),
+    ("Save pose…", Action::SavePose),
+    ("Show saved poses", Action::SavedPoses),
     ("Open wardrobe", Action::Wardrobe),
     ("Toggle inspector", Action::Inspector),
     ("Toggle shelf", Action::Shelf),
@@ -72,7 +76,9 @@ impl Action {
         match self {
             Self::Undo => ed.session().history.undo_label().is_some(),
             Self::Redo => ed.session().history.redo_label().is_some(),
-            Self::Skeleton | Self::MirrorPose => ed.asset.rig.is_some(),
+            Self::Skeleton | Self::MirrorPose | Self::SavePose | Self::SavedPoses => {
+                ed.asset.rig.is_some()
+            }
             _ => true,
         }
     }
@@ -85,7 +91,15 @@ impl Action {
             Self::Undo => ed.undo(),
             Self::Redo => ed.redo(),
             Self::SendToOxyBrush => ed.send_to_oxybrush(),
-            Self::CaptureShape => state.capture = Some(ui::CaptureDialog::default()),
+            Self::CaptureShape => {
+                state.name_dialog = Some(ui::NameDialog::new(ui::NameKind::Morph))
+            }
+            Self::SavePose => state.name_dialog = Some(ui::NameDialog::new(ui::NameKind::Pose)),
+            Self::SavedPoses => {
+                state.right_mode = RightMode::Pose;
+                state.saved_poses = true;
+                state.inspector_collapsed = false;
+            }
             Self::FrameBody => *orbit = Orbit::full_body(height),
             Self::FrameHead => *orbit = Orbit::head(height),
             Self::Skeleton => ed.show_skeleton = !ed.show_skeleton,

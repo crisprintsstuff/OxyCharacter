@@ -25,6 +25,7 @@ pub mod material;
 pub mod obj;
 pub mod oxb;
 pub mod oxybrush;
+pub mod pose_preset;
 pub mod target;
 
 use oxy_mesh::MorphableMesh;

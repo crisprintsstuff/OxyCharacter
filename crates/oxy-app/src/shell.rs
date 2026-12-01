@@ -44,7 +44,7 @@ pub fn ui_system(
     );
     let ed = &mut *editor;
     let previous_hover = ed.hovered.take();
-    if state.capture.is_none() {
+    if state.name_dialog.is_none() && state.delete_pose.is_none() {
         commands::shortcut(&ctx, &mut state);
         if state.commands.is_none() {
             ui::shortcuts(&ctx, ed);
@@ -72,12 +72,15 @@ pub fn ui_system(
     crate::plugins::window(&ctx, &mut state.plugins);
     ui::service_dialogs(&ctx, ed, &mut state);
     commands::show(&ctx, ed, &mut state, &mut orbit, height.0);
-    ui::capture_dialog(&ctx, ed, &mut state);
+    ui::name_dialog(&ctx, ed, &mut state);
+    ui::delete_pose_dialog(&ctx, ed, &mut state);
     help_window(&ctx, &mut state.help_open);
     about_window(&ctx, ed, &mut state.about_open);
 
-    state.pointer_busy =
-        state.commands.is_some() || state.capture.is_some() || ctx.egui_is_using_pointer();
+    state.pointer_busy = state.commands.is_some()
+        || state.name_dialog.is_some()
+        || state.delete_pose.is_some()
+        || ctx.egui_is_using_pointer();
     if ed.hovered.is_none() {
         ed.hovered = ed.pinned_hover.clone();
     }
@@ -432,7 +435,7 @@ fn tool_options(
                 match state.right_mode {
                     RightMode::Morph => morph_tools(ui, ed, state),
                     RightMode::Material => material_tools(ui, ed),
-                    RightMode::Pose => pose_tools(ui, ed, orbit, height),
+                    RightMode::Pose => pose_tools(ui, ed, state, orbit, height),
                     RightMode::Face => face_tools(ui, ed, orbit, height),
                     RightMode::Export => export_tools(ui, ed),
                 }
@@ -479,7 +482,7 @@ fn morph_tools(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
         .on_hover_text("Save the current shape to your morph library")
         .clicked()
     {
-        state.capture = Some(ui::CaptureDialog::default());
+        state.name_dialog = Some(ui::NameDialog::new(ui::NameKind::Morph));
     }
 }
 
@@ -502,7 +505,13 @@ fn material_tools(ui: &mut egui::Ui, ed: &mut Editor) {
     }
 }
 
-fn pose_tools(ui: &mut egui::Ui, ed: &mut Editor, orbit: &mut Orbit, height: f32) {
+fn pose_tools(
+    ui: &mut egui::Ui,
+    ed: &mut Editor,
+    state: &mut UiState,
+    orbit: &mut Orbit,
+    height: f32,
+) {
     let names: Vec<&str> = oxy_rig::pose::PRESETS.iter().map(|p| p.name).collect();
     let current = names.get(ed.pose).copied().unwrap_or("Pose");
     egui::ComboBox::from_id_salt("pose-quick")
@@ -515,6 +524,12 @@ fn pose_tools(ui: &mut egui::Ui, ed: &mut Editor, orbit: &mut Orbit, height: f32
                 }
             }
         });
+    if ui
+        .add_enabled(ed.asset.rig.is_some(), egui::Button::new("Save pose…"))
+        .clicked()
+    {
+        state.name_dialog = Some(ui::NameDialog::new(ui::NameKind::Pose));
+    }
     ui.checkbox(&mut ed.show_skeleton, "Skeleton");
     ui.separator();
     if ui.button("Frame body").clicked() {
@@ -936,7 +951,7 @@ fn upper_card(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState, scroll: b
         RightMode::Morph => ui::morph_sub_list(ui, ed),
         RightMode::Material => ui::material_browser(ui, ed, state.material_section),
         RightMode::Face => ui::face_list(ui, ed),
-        RightMode::Pose => ui::pose_list(ui, ed),
+        RightMode::Pose => ui::pose_list(ui, ed, state),
         RightMode::Export => ui::export_summary(ui, ed),
     });
 }
