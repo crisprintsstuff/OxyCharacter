@@ -95,6 +95,12 @@ portable to another renderer later.
 
 ---
 
+The optional Character Creator Python adapter uses the existing plugin host
+for supported calls. Native file investigation starts with a bounded header
+probe and matched authoring and export fixtures. See
+[ADR 0015](adr/0015-character-creator-python-adapter.md) and
+[the interoperability spec](specs/cc-interop.md).
+
 ## 3. Core algorithms (our own designs)
 
 ### 3.1 Sparse morph blending (`oxy-mesh`)
