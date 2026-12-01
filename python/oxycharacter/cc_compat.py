@@ -3,6 +3,7 @@
 import runpy
 import sys
 from enum import Enum, IntFlag
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import ModuleType
 
@@ -140,20 +141,23 @@ def _module(app):
 
 
 def _run():
-    from sys import argv
-
-    mode, path, *args = argv[1:]
+    mode, path, *args = sys.argv[1:]
     entry = Path(path)
     app = attach()  # Redirects script output to the existing plugin log.
     sys.modules["RLPy"] = _module(app)
     sys.argv[:] = [str(entry), *args]
     sys.path.insert(0, str(entry.parent))
     if mode == "folder":
-        values = runpy.run_path(str(entry), run_name="_oxy_cc_plugin")
-        info = values.get("rl_plugin_info", {})
+        spec = spec_from_file_location(
+            "_oxy_cc_plugin", entry, submodule_search_locations=[str(entry.parent)]
+        )
+        plugin = module_from_spec(spec)
+        sys.modules[spec.name] = plugin
+        spec.loader.exec_module(plugin)
+        info = getattr(plugin, "rl_plugin_info", {})
         if isinstance(info, dict) and info.get("ap", "Any") not in ("Any", "Character Creator"):
             raise RuntimeError("This plugin declares a different host application")
-        initialize = values.get("initialize_plugin")
+        initialize = getattr(plugin, "initialize_plugin", None)
         if not callable(initialize):
             raise RuntimeError("Plugin main.py needs an initialize_plugin() function")
         initialize()
