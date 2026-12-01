@@ -208,9 +208,11 @@ fn runs_unpacked_plugin_entry_and_reports_unsupported_calls() {
         parent.join("main.py"),
         r#"
 import RLPy
-from support import TITLE
+from .support import TITLE
+from support import TITLE as loose_import
 rl_plugin_info = {"ap": "Character Creator", "ap_version": "5.0"}
 def initialize_plugin():
+    assert TITLE == loose_import
     print(TITLE)
     RLPy.RUi
 "#,
