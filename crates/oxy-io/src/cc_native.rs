@@ -1,4 +1,4 @@
-//! Header inspection and read-only extraction of an observed embedded sculpt layout.
+//! Header inspection and read-only extraction of observed version-3 avatar mesh layouts.
 
 use std::fmt::Write as _;
 use std::fs::File;
@@ -12,6 +12,9 @@ use serde::Serialize;
 use crate::{bundle, oxb, AssetMeta, CharacterAsset, IoError, Result};
 
 const SIGNATURE: &[u8] = b"_RLZeus";
+const BODY_NODE: &str = "CC_Base_Body";
+/// Bytes between the end of the node name and its render index count.
+const BODY_RENDER_PREFIX: usize = 179;
 const SCULPT_MATERIAL: &str = "GoZMesh_Import_Material";
 const MAX_INPUT_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_VERTICES: usize = 2_000_000;
@@ -70,8 +73,7 @@ pub fn inspect(path: &Path) -> Result<HeaderProbe> {
     })
 }
 
-/// Extract one static embedded sculpt from a version-3 avatar.
-pub fn read_embedded_sculpt(path: &Path) -> Result<CharacterAsset> {
+fn read_avatar(path: &Path) -> Result<Vec<u8>> {
     if !path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("ccavatar"))
@@ -92,11 +94,13 @@ pub fn read_embedded_sculpt(path: &Path) -> Result<CharacterAsset> {
         return Err(IoError::Invalid("Avatar exceeds 512 MiB".into()));
     }
 
-    let surface = find_sculpt(&data)?;
-    let base = surface.to_mesh()?;
-    Ok(CharacterAsset {
+    Ok(data)
+}
+
+fn mesh_asset(name: &str, base: Mesh) -> CharacterAsset {
+    CharacterAsset {
         meta: AssetMeta {
-            name: "Embedded sculpt".into(),
+            name: name.into(),
             source: "Character Creator avatar".into(),
             license: "Source file terms apply".into(),
         },
@@ -108,15 +112,34 @@ pub fn read_embedded_sculpt(path: &Path) -> Result<CharacterAsset> {
         catalog: Default::default(),
         rig: None,
         render: None,
-    })
+    }
+}
+
+/// Extract one static embedded sculpt from a version-3 avatar.
+pub fn read_embedded_sculpt(path: &Path) -> Result<CharacterAsset> {
+    let data = read_avatar(path)?;
+    let base = find_sculpt(&data)?.to_mesh(Layout::Sculpt)?;
+    Ok(mesh_asset("Embedded sculpt", base))
 }
 
 /// Publish a complete mesh-only bundle at an unused path.
 pub fn extract_sculpt_bundle(src: &Path, out: &Path) -> Result<(usize, usize)> {
-    let asset = read_embedded_sculpt(src)?;
+    save_mesh_bundle(&read_embedded_sculpt(src)?, out)
+}
+
+/// Extract the verified base body and publish it as a mesh-only bundle.
+pub fn extract_body_bundle(src: &Path, out: &Path) -> Result<(usize, usize)> {
+    let mesh = {
+        let data = read_avatar(src)?;
+        find_body(&data)?.to_mesh(Layout::Body)?
+    };
+    save_mesh_bundle(&mesh_asset("Character Creator body", mesh), out)
+}
+
+fn save_mesh_bundle(asset: &CharacterAsset, out: &Path) -> Result<(usize, usize)> {
     let mesh = &asset.mesh.base;
     let mut bytes = Vec::new();
-    bundle::write(&asset, &mut bytes)?;
+    bundle::write(asset, &mut bytes)?;
     oxb::write_new_atomic(out, &bytes)?;
     Ok((mesh.vertex_count(), mesh.indices.len() / 3))
 }
@@ -146,6 +169,28 @@ fn vectors(data: &[u8]) -> impl Iterator<Item = Vec3> + '_ {
     })
 }
 
+#[derive(Clone, Copy)]
+enum Layout {
+    Body,
+    Sculpt,
+}
+
+impl Layout {
+    fn normal_count_extra(self) -> usize {
+        match self {
+            Self::Body => 0,
+            Self::Sculpt => 1,
+        }
+    }
+
+    fn map_padding(self) -> &'static [u8] {
+        match self {
+            Self::Body => &[0; 8],
+            Self::Sculpt => &[0; 20],
+        }
+    }
+}
+
 struct Surface<'a> {
     positions: &'a [u8],
     normals: &'a [u8],
@@ -157,8 +202,9 @@ impl<'a> Surface<'a> {
     /// Check the adjacent position, normal, render-index-map and triangle
     /// buffers before accepting a candidate. Layout from a user-supplied file,
     /// documented in docs/specs/cc-interop.md.
-    fn at(data: &'a [u8], normal_tag: usize) -> Option<Self> {
-        let count = (word(data, normal_tag + 4)? as usize).checked_sub(1)?;
+    fn at(data: &'a [u8], normal_tag: usize, layout: Layout) -> Option<Self> {
+        let count =
+            (word(data, normal_tag + 4)? as usize).checked_sub(layout.normal_count_extra())?;
         if !(3..=MAX_VERTICES).contains(&count) {
             return None;
         }
@@ -166,11 +212,12 @@ impl<'a> Surface<'a> {
         let point_start = normal_tag.checked_sub(xyz_bytes)?;
         let normal_start = normal_tag + 12;
         let normal_end = normal_start + xyz_bytes;
-        let maps_start = normal_end + 20;
+        let padding = layout.map_padding();
+        let maps_start = normal_end + padding.len();
         let render_vertices = word(data, maps_start)? as usize;
         if !(count..=MAX_VERTICES).contains(&render_vertices)
             || word(data, point_start.checked_sub(4)?)? as usize != count
-            || data.get(normal_end..maps_start)? != [0; 20]
+            || data.get(normal_end..maps_start)? != padding
         {
             return None;
         }
@@ -214,45 +261,114 @@ impl<'a> Surface<'a> {
             })
     }
 
-    fn to_mesh(&self) -> Result<Mesh> {
-        // This cache uses local Y-up centimetres. The bundle uses metres.
-        Mesh::new(
-            vectors(self.positions).map(|p| p * 0.01).collect(),
-            words(self.triangles).collect(),
-        )
-        .map_err(|error| IoError::Invalid(error.to_string()))
+    fn has_render_indices(&self, render_indices: &[u8]) -> bool {
+        let map = self.remap[0];
+        render_indices.len() == self.triangles.len()
+            && words(render_indices)
+                .zip(words(self.triangles))
+                .all(|(render, cached)| {
+                    let index = render as usize;
+                    index < map.len() / 4 && word(map, index * 4) == Some(cached)
+                })
+    }
+
+    fn to_mesh(&self, layout: Layout) -> Result<Mesh> {
+        // Both layouts use centimetres. The cached body positions are Z-up.
+        let positions = vectors(self.positions)
+            .map(|p| match layout {
+                Layout::Body => Vec3::new(p.x, p.z, -p.y) * 0.01,
+                Layout::Sculpt => p * 0.01,
+            })
+            .collect();
+        Mesh::new(positions, words(self.triangles).collect())
+            .map_err(|error| IoError::Invalid(error.to_string()))
     }
 }
 
-fn find_sculpt(data: &[u8]) -> Result<Surface<'_>> {
-    if !data.starts_with(SIGNATURE) || word(data, SIGNATURE.len()) != Some(3) {
-        return Err(IoError::Invalid("Unsupported avatar container".into()));
+fn validate_header(data: &[u8]) -> Result<()> {
+    if data.starts_with(SIGNATURE) && word(data, SIGNATURE.len()) == Some(3) {
+        Ok(())
+    } else {
+        Err(IoError::Invalid("Unsupported avatar container".into()))
     }
-    let material_label: Vec<u8> = (SCULPT_MATERIAL.len() as u32)
+}
+
+fn label_bytes(label: &str) -> Vec<u8> {
+    (label.encode_utf16().count() as u32)
         .to_le_bytes()
         .into_iter()
-        .chain(SCULPT_MATERIAL.encode_utf16().flat_map(u16::to_le_bytes))
-        .collect();
-    let offset = data
-        .windows(material_label.len())
-        .position(|window| window == material_label)
-        .ok_or_else(|| IoError::Invalid("No supported embedded sculpt label found".into()))?;
-    let payload = &data[offset + material_label.len()..];
-    let mut candidates = payload
-        .windows(12)
+        .chain(label.encode_utf16().flat_map(u16::to_le_bytes))
+        .collect()
+}
+
+fn surfaces(data: &[u8], layout: Layout) -> impl Iterator<Item = Surface<'_>> {
+    data.windows(12)
         .enumerate()
         .filter(|(_, marker)| marker[..4] == [0; 4] && marker[8..] == 1u32.to_le_bytes())
-        .filter_map(|(tag, _)| Surface::at(payload, tag))
-        .filter(Surface::is_valid);
+        .filter_map(move |(tag, _)| Surface::at(data, tag, layout))
+}
+
+fn unique_surface<'a>(
+    mut candidates: impl Iterator<Item = Surface<'a>>,
+    name: &str,
+) -> Result<Surface<'a>> {
     let surface = candidates
         .next()
-        .ok_or_else(|| IoError::Invalid("No supported embedded sculpt buffers found".into()))?;
+        .ok_or_else(|| IoError::Invalid(format!("No supported {name} buffers found")))?;
     if candidates.next().is_some() {
-        return Err(IoError::Invalid(
-            "Multiple matching sculpt buffers found".into(),
-        ));
+        return Err(IoError::Invalid(format!(
+            "Multiple matching {name} buffers found"
+        )));
     }
     Ok(surface)
+}
+
+fn find_sculpt(data: &[u8]) -> Result<Surface<'_>> {
+    validate_header(data)?;
+    let label = label_bytes(SCULPT_MATERIAL);
+    let offset = data
+        .windows(label.len())
+        .position(|window| window == label)
+        .ok_or_else(|| IoError::Invalid("No supported embedded sculpt label found".into()))?;
+    let payload = &data[offset + label.len()..];
+    unique_surface(
+        surfaces(payload, Layout::Sculpt).filter(Surface::is_valid),
+        "embedded sculpt",
+    )
+}
+
+fn find_body(data: &[u8]) -> Result<Surface<'_>> {
+    validate_header(data)?;
+    let label = label_bytes(BODY_NODE);
+    let render_tables: Vec<_> = data
+        .windows(label.len())
+        .enumerate()
+        .filter(|(_, bytes)| *bytes == label)
+        .filter_map(|(offset, _)| {
+            let tag = offset + label.len() + BODY_RENDER_PREFIX;
+            let index_count = word(data, tag)? as usize;
+            if data.get(tag - 1) != Some(&1)
+                || !(3..=MAX_TRIANGLES * 3).contains(&index_count)
+                || !index_count.is_multiple_of(3)
+            {
+                return None;
+            }
+            data.get(tag + 4..tag + 4 + 4 * index_count)
+        })
+        .collect();
+    if render_tables.is_empty() {
+        return Err(IoError::Invalid(
+            "No supported named body mesh found".into(),
+        ));
+    }
+    let candidates = surfaces(data, Layout::Body)
+        .filter(|surface| {
+            render_tables
+                .iter()
+                .any(|table| surface.has_render_indices(table))
+        })
+        .filter(Surface::is_valid);
+    unique_surface(candidates, "body mesh")
 }
 
 #[cfg(test)]
@@ -291,7 +407,7 @@ mod tests {
     #[test]
     fn extracts_a_static_mesh_and_rejects_truncated_or_invalid_records() {
         let mut data = synthetic_sculpt();
-        let mesh = find_sculpt(&data).unwrap().to_mesh().unwrap();
+        let mesh = find_sculpt(&data).unwrap().to_mesh(Layout::Sculpt).unwrap();
         assert_eq!(mesh.positions, [Vec3::ZERO, Vec3::X, Vec3::Y]);
         assert_eq!(mesh.indices, [0, 1, 2]);
         for truncated in 0..data.len() {
@@ -302,6 +418,56 @@ mod tests {
         assert!(find_sculpt(&data).is_err());
         data[SIGNATURE.len()] = 4;
         assert!(find_sculpt(&data).is_err());
+    }
+
+    fn synthetic_body() -> Vec<u8> {
+        let mut bytes = SIGNATURE.to_vec();
+        bytes.extend(3u32.to_le_bytes());
+        bytes.extend(label_bytes(BODY_NODE));
+        bytes.extend([0; BODY_RENDER_PREFIX - 1]);
+        bytes.push(1);
+        bytes.extend([3, 3, 1, 2].into_iter().flat_map(u32::to_le_bytes));
+        bytes.extend(3u32.to_le_bytes());
+        let positions = [0.0f32, -50.0, 0.0, 100.0, 0.0, 0.0, 0.0, 0.0, 100.0];
+        bytes.extend(positions.into_iter().flat_map(f32::to_le_bytes));
+        bytes.extend([0, 3, 1].into_iter().flat_map(u32::to_le_bytes));
+        bytes.extend(
+            [0.0f32, 0.0, 1.0]
+                .repeat(3)
+                .into_iter()
+                .flat_map(f32::to_le_bytes),
+        );
+        bytes.extend(
+            [0, 0, 4, 1, 0, 1, 2, 0, 1, 0, 1, 2, 0]
+                .into_iter()
+                .flat_map(u32::to_le_bytes),
+        );
+        bytes.extend(
+            [0, 0, 0, 1, 1, 0, 1, 2]
+                .into_iter()
+                .flat_map(u32::to_le_bytes),
+        );
+        bytes
+    }
+
+    #[test]
+    fn body_requires_the_named_render_table_and_converts_z_up_centimetres() {
+        let mut bytes = synthetic_body();
+        let mesh = find_body(&bytes).unwrap().to_mesh(Layout::Body).unwrap();
+        assert_eq!(mesh.positions, [Vec3::Z * 0.5, Vec3::X, Vec3::Y]);
+        assert_eq!(mesh.indices, [0, 1, 2]);
+        assert!(find_sculpt(&bytes).is_err());
+        assert!(find_body(&synthetic_sculpt()).is_err());
+        for truncated in 0..bytes.len() {
+            assert!(find_body(&bytes[..truncated]).is_err());
+        }
+        let render_start =
+            SIGNATURE.len() + 4 + label_bytes(BODY_NODE).len() + BODY_RENDER_PREFIX + 4;
+        bytes[render_start..render_start + 4].copy_from_slice(&1u32.to_le_bytes());
+        assert!(
+            find_body(&bytes).is_err(),
+            "a different named mesh must not match"
+        );
     }
 
     #[test]

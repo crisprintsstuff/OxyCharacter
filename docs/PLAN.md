@@ -28,9 +28,8 @@ Process rules:
 2. Every asset in `assets/` gets an entry in `assets/LICENSES.md` (source, license, author).
 3. Record design decisions in `docs/adr/` so the independent origin of each
    algorithm can be shown.
-4. Interoperability with other tools happens **only through open formats**
-   (glTF/FBX/USD export, ARKit-style expression names), never by reading
-   vendor-specific files.
+4. Prefer open formats for interoperability. Native file work follows the
+   maintainer-supplied fixture rules in [CLEAN_ROOM.md](CLEAN_ROOM.md).
 
 ---
 
@@ -97,8 +96,8 @@ portable to another renderer later.
 
 The optional Character Creator Python adapter uses the existing plugin host
 for supported calls. Native file investigation starts with a bounded header
-probe and matched authoring and export fixtures. One validated local sculpt
-cache can be recovered as a static bundle. See
+probe and matched authoring and export fixtures. The named body and local
+sculpt caches produce separate static bundles. See [ADR 0017](adr/0017-native-avatar-body.md),
 [ADR 0015](adr/0015-character-creator-python-adapter.md) and
 [the interoperability spec](specs/cc-interop.md).
 

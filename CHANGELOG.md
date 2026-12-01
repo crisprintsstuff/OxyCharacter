@@ -7,6 +7,8 @@ development branch. Publishing a version is a git tag; see
 ## [Unreleased]
 
 ### Added
+- Extract the static body from a supported native avatar with
+  `oxy extract-cc-body`.
 - Extract a supported embedded sculpt from a native avatar into a static
   mesh bundle with `oxy extract-cc-sculpt`.
 - **Save pose…** creates reusable named poses from the current starting pose

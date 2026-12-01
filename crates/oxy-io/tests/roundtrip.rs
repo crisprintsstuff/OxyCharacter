@@ -735,3 +735,22 @@ fn expressions_transport_and_export_if_available() {
         .count();
     assert!(moved > 300, "only {moved} vertices move");
 }
+
+/// A maintainer-supplied native avatar stays outside the checkout and CI.
+#[test]
+fn native_body_roundtrips_when_the_private_fixture_is_available() {
+    let Some(source) = std::env::var_os("OXY_CC_AVATAR_TEST") else {
+        return;
+    };
+    let out = std::env::temp_dir().join(format!("oxy-native-body-{}.oxyb", std::process::id()));
+    let _ = std::fs::remove_file(&out);
+    let (vertices, triangles) =
+        oxy_io::cc_native::extract_body_bundle(std::path::Path::new(&source), &out).unwrap();
+    let bytes = std::fs::read(&out).unwrap();
+    std::fs::remove_file(out).unwrap();
+    let asset = oxy_io::bundle::read(bytes.as_slice()).unwrap();
+    assert_eq!(asset.mesh.base.vertex_count(), vertices);
+    assert_eq!(asset.mesh.base.triangles().count(), triangles);
+    assert!(vertices > 0 && triangles > 0);
+    assert!(asset.rig.is_none());
+}

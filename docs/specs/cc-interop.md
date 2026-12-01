@@ -56,6 +56,23 @@ sequence and writes one unrigged mesh in metres. A conflicting or incomplete
 candidate is an error. Input is limited to 512 MiB during this experimental
 phase. Open the result with `oxycharacter --bundle sculpt.oxyb`.
 
-The avatar's standard body indices are separate. Body position mapping,
-rigging, materials, and full project import remain to be validated against
-native and reference exports. The fixture stays local.
+The avatar's standard body is stored separately. The fixture stays local.
+
+### Static body extraction
+
+The version-3 sample has a separate body cache with 14,164 points and
+28,092 triangles. Its normal-count field equals its position count and two
+zero words precede the render index maps. The count and padding distinguish
+this layout from the embedded sculpt layout above.
+
+In the observed named body node, the render index count starts 179 bytes
+after the length-prefixed `CC_Base_Body` name and is preceded by byte 1.
+The first render index map turns the entire render index table into the
+cached triangle list in the same order. The reader requires this match.
+The body uses Z-up centimetres. Extraction rotates it to Y-up metres and
+preserves triangle winding.
+
+Run `oxy extract-cc-body avatar.ccAvatar body.oxyb` and open the result with
+`oxycharacter --bundle body.oxyb`. The bundle contains one static body mesh.
+The native rig, skin weights, morphs, materials and project state need
+separate readers.
