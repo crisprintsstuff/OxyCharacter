@@ -316,9 +316,86 @@ impl Editor {
     }
 }
 
-/// Start OxyBrush on `path`: `$OXYBRUSH_BIN`, else `oxybrush` on PATH.
+fn is_executable(path: &Path) -> bool {
+    let Ok(metadata) = path.metadata() else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o111 == 0 {
+            return false;
+        }
+    }
+    metadata.is_file()
+}
+
+#[cfg(windows)]
+const BRUSH_ENTRY: &str = "oxybrush.exe";
+#[cfg(target_os = "macos")]
+const BRUSH_ENTRY: &str = "OxyBrush.app/Contents/MacOS/oxybrush";
+#[cfg(not(any(windows, target_os = "macos")))]
+const BRUSH_ENTRY: &str = "oxybrush";
+
+fn managed_oxybrush(data_dir: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(data_dir.join("OxyStudio/Apps/OxyBrush"))
+        .ok()?
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let version = semver::Version::parse(entry.file_name().to_str()?).ok()?;
+            let path = entry.path().join(BRUSH_ENTRY);
+            (version.pre.is_empty() && is_executable(&path)).then_some((version, path))
+        })
+        .max_by(|(a, _), (b, _)| a.cmp_precedence(b))
+        .map(|(_, path)| path)
+}
+
+fn installed_oxybrush() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let conventional = ["ProgramW6432", "ProgramFiles", "LOCALAPPDATA"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .flat_map(|root| {
+            [
+                root.join("OxyBrush/oxybrush.exe"),
+                root.join("Programs/OxyBrush/oxybrush.exe"),
+            ]
+        })
+        .find(|path| is_executable(path));
+    #[cfg(target_os = "macos")]
+    let conventional = dirs::home_dir()
+        .map(|home| home.join("Applications"))
+        .into_iter()
+        .chain([PathBuf::from("/Applications")])
+        .map(|root| root.join(BRUSH_ENTRY))
+        .find(|path| is_executable(path));
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let conventional = std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths)
+            .map(|root| root.join("oxybrush-stable"))
+            .find(|path| is_executable(path))
+    });
+
+    conventional.or_else(|| {
+        #[cfg(target_os = "linux")]
+        let sandbox = dirs::home_dir()
+            .map(|home| home.join(".var/app/io.github.crisprintsstuff.OxyStudio/data"));
+        #[cfg(not(target_os = "linux"))]
+        let sandbox = None;
+
+        [dirs::data_local_dir(), sandbox]
+            .into_iter()
+            .flatten()
+            .find_map(|root| managed_oxybrush(&root))
+    })
+}
+
+/// Open the file in the explicitly configured app or a local OxyBrush install.
 fn launch_oxybrush(path: &Path) -> bool {
-    let bin = std::env::var_os("OXYBRUSH_BIN").unwrap_or_else(|| "oxybrush".into());
+    let bin = std::env::var_os("OXYBRUSH_BIN")
+        .or_else(|| installed_oxybrush().map(PathBuf::into_os_string))
+        .unwrap_or_else(|| "oxybrush".into());
     std::process::Command::new(bin).arg(path).spawn().is_ok()
 }
 
@@ -361,6 +438,31 @@ pub fn file_drop(mut drops: MessageReader<FileDragAndDrop>, mut editor: ResMut<E
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn finds_the_newest_complete_stable_install() {
+        let dir =
+            std::env::temp_dir().join(format!("oxybrush-install-discovery-{}", std::process::id()));
+        let root = dir.join("OxyStudio/Apps/OxyBrush");
+        for version in ["4.9.0", "4.10.0", "5.0.0-beta.2"] {
+            let executable = root.join(version).join(BRUSH_ENTRY);
+            std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
+            std::fs::write(&executable, []).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755))
+                    .unwrap();
+            }
+        }
+        std::fs::create_dir(root.join("4.11.0")).unwrap();
+        assert_eq!(
+            managed_oxybrush(&dir),
+            Some(root.join("4.10.0").join(BRUSH_ENTRY))
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     use super::*;
     use oxy_io::glam::Vec3;
     use oxy_io::{AssetMeta, CharacterAsset};

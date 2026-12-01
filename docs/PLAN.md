@@ -258,7 +258,8 @@ Tokens live in `crates/oxy-app/src/theme.rs` (egui only) so OxyBrush can use
 the same values later. Icons are original geometry; the UI face is Roboto.
 
 ```
-┌ OxyCharacter  File Edit Mode Window Viewport Help    Morph|Material|Pose|Export   Search…  ↩ ↪ ┐
+┌ OxyCharacter  File Edit Mode Window Viewport Help                         Find command Ctrl+K ┐
+├ Morph  Face  Material  Pose  Export                             Undo  Redo  Send  Import  Shelf ┤
 ├ Tool options for the active mode (mirror X, pose, bind pose, material amounts)              ┤
 ├──┬──────────────────────────────────────────────────────────────┬───────────────────────────┤
 │☰ │ Viewport (vignette, grid floor, axis gizmo)                  │ Categories / list         │

@@ -18,32 +18,31 @@ use egui::{
 };
 
 /// Gap between floating cards, in logical pixels.
-pub const GAP: f32 = 8.0;
+pub const GAP: f32 = 6.0;
 /// Corner radius of panels and cards.
-pub const RADIUS: u8 = 8;
+pub const RADIUS: u8 = 6;
 /// Corner radius of buttons, fields and rows.
-pub const RADIUS_SM: u8 = 6;
+pub const RADIUS_SM: u8 = 4;
 /// Width of the vertical tool rail.
-pub const RAIL_WIDTH: f32 = 52.0;
+pub const RAIL_WIDTH: f32 = 42.0;
 /// Default height of the bottom shelf.
 pub const SHELF_HEIGHT: f32 = 188.0;
 
-// Measured from the Oxy family mockup: near-black chrome, neutral panels,
-// a saturated blue for selection and slider fills.
-const CANVAS_RGB: [u8; 3] = [14, 14, 16];
-const BAR_RGB: [u8; 3] = [26, 26, 28];
-const TOOL_RGB: [u8; 3] = [18, 18, 20];
-const RAIL_RGB: [u8; 3] = [32, 34, 40];
-const PANEL_RGB: [u8; 3] = [30, 30, 32];
-const WIDGET_RGB: [u8; 3] = [42, 43, 48];
-const WIDGET_HOVER_RGB: [u8; 3] = [54, 56, 64];
-const BORDER_RGB: [u8; 3] = [54, 56, 62];
-const TEXT_RGB: [u8; 3] = [236, 237, 240];
-const TEXT_DIM_RGB: [u8; 3] = [150, 152, 158];
-const TEXT_FAINT_RGB: [u8; 3] = [110, 112, 118];
-const ACCENT_RGB: [u8; 3] = [20, 114, 226];
-const GOOD_RGB: [u8; 3] = [46, 170, 78];
-const ROW_RGB: [u8; 3] = [32, 58, 96];
+// OxyBrush Beta's workspace palette with the same terracotta accent.
+const CANVAS_RGB: [u8; 3] = [18, 22, 30];
+const BAR_RGB: [u8; 3] = [25, 30, 39];
+const TOOL_RGB: [u8; 3] = [22, 27, 35];
+const RAIL_RGB: [u8; 3] = [25, 30, 39];
+const PANEL_RGB: [u8; 3] = [25, 30, 39];
+const WIDGET_RGB: [u8; 3] = [32, 39, 49];
+const WIDGET_HOVER_RGB: [u8; 3] = [43, 51, 64];
+const BORDER_RGB: [u8; 3] = [51, 62, 76];
+const TEXT_RGB: [u8; 3] = [224, 229, 236];
+const TEXT_DIM_RGB: [u8; 3] = [165, 175, 191];
+const TEXT_FAINT_RGB: [u8; 3] = [124, 134, 150];
+const ACCENT_RGB: [u8; 3] = [224, 122, 79];
+const GOOD_RGB: [u8; 3] = [141, 202, 169];
+const ROW_RGB: [u8; 3] = [33, 40, 50];
 
 /// Window background behind the panels (the gutters).
 pub const CANVAS: Color32 = Color32::from_rgb(CANVAS_RGB[0], CANVAS_RGB[1], CANVAS_RGB[2]);
@@ -140,7 +139,7 @@ fn visuals() -> egui::Visuals {
     v.panel_fill = PANEL;
     v.window_fill = PANEL;
     v.extreme_bg_color = CANVAS;
-    v.faint_bg_color = Color32::from_rgb(36, 37, 42);
+    v.faint_bg_color = Color32::from_rgb(30, 36, 46);
     v.code_bg_color = CANVAS;
     v.widgets.noninteractive.bg_fill = PANEL;
     v.widgets.noninteractive.weak_bg_fill = Color32::TRANSPARENT;
@@ -160,10 +159,10 @@ fn visuals() -> egui::Visuals {
     v.widgets.hovered.fg_stroke = Stroke::new(1.0, Color32::WHITE);
     round(&mut v.widgets.hovered, RADIUS_SM);
 
-    v.widgets.active.bg_fill = ACCENT;
-    v.widgets.active.weak_bg_fill = ACCENT;
+    v.widgets.active.bg_fill = ACCENT.gamma_multiply(0.45);
+    v.widgets.active.weak_bg_fill = v.widgets.active.bg_fill;
     v.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
-    v.widgets.active.fg_stroke = Stroke::new(1.0, Color32::WHITE);
+    v.widgets.active.fg_stroke = Stroke::new(1.0, TEXT);
     round(&mut v.widgets.active, RADIUS_SM);
 
     v.widgets.open.bg_fill = WIDGET;
@@ -172,7 +171,7 @@ fn visuals() -> egui::Visuals {
     v.widgets.open.fg_stroke = Stroke::new(1.0, TEXT);
     round(&mut v.widgets.open, RADIUS_SM);
 
-    v.selection.bg_fill = ACCENT;
+    v.selection.bg_fill = ACCENT.linear_multiply(0.45);
     v.selection.stroke = Stroke::new(1.0, ACCENT);
     v.hyperlink_color = ACCENT;
     v.window_stroke = Stroke::new(1.0, BORDER);
@@ -222,7 +221,7 @@ pub fn card<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
     add(&mut child)
 }
 
-/// Blue rounded-square mark with an original figure glyph (not a lettermark
+/// Terracotta rounded-square mark with an original figure glyph (not a lettermark
 /// taken from another product).
 pub fn brand_mark(painter: &egui::Painter, rect: Rect) {
     painter.rect_filled(rect, CornerRadius::same(5), ACCENT);
@@ -603,7 +602,7 @@ pub fn icon_button_sized(
     let color = if !enabled {
         TEXT_FAINT
     } else if selected {
-        Color32::WHITE
+        CANVAS
     } else {
         TEXT
     };
@@ -612,51 +611,43 @@ pub fn icon_button_sized(
     resp.on_hover_text(tip)
 }
 
-/// Pill segmented control. Returns the index that was clicked.
-pub fn segmented(ui: &mut Ui, salt: &str, labels: &[&str], selected: usize) -> Option<usize> {
-    let h = 28.0;
-    let w = 86.0;
-    let total = Vec2::new(w * labels.len() as f32, h);
-    let (rect, _) = ui.allocate_exact_size(total, Sense::empty());
-    ui.painter()
-        .rect_filled(rect, CornerRadius::same(RADIUS), WIDGET);
-    ui.painter().rect_stroke(
-        rect,
-        CornerRadius::same(RADIUS),
-        Stroke::new(1.0, BORDER),
-        StrokeKind::Inside,
-    );
-    let mut clicked = None;
-    for (i, label) in labels.iter().enumerate() {
-        let r = Rect::from_min_size(
-            rect.min + Vec2::new(i as f32 * w + 2.0, 2.0),
-            Vec2::new(w - 4.0, h - 4.0),
-        );
-        let resp = ui.interact(r, ui.id().with((salt, i)), Sense::click());
-        if i == selected {
-            ui.painter()
-                .rect_filled(r, CornerRadius::same(RADIUS_SM), ACCENT);
-        } else if resp.hovered() {
-            ui.painter()
-                .rect_filled(r, CornerRadius::same(RADIUS_SM), WIDGET_HOVER);
-        }
-        let color = if i == selected {
-            Color32::WHITE
-        } else {
-            TEXT_DIM
-        };
-        ui.painter().text(
-            r.center(),
-            egui::Align2::CENTER_CENTER,
-            *label,
-            FontId::proportional(12.5),
-            color,
-        );
-        if resp.clicked() {
-            clicked = Some(i);
-        }
+pub const WORKSPACE_TAB_WIDTH: f32 = 82.0;
+
+/// Compact workspace tab with the active accent below its label.
+pub fn workspace_tab(ui: &mut Ui, label: &str, icon: Icon, selected: bool) -> egui::Response {
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(WORKSPACE_TAB_WIDTH, 30.0), Sense::click());
+    let painter = ui.painter();
+    if selected || response.hovered() || response.has_focus() {
+        let fill = if selected { ROW_SELECTED } else { WIDGET_HOVER };
+        let stroke = Stroke::new(1.0, if response.has_focus() { ACCENT } else { BORDER });
+        painter.rect(rect, RADIUS_SM, fill, stroke, StrokeKind::Inside);
     }
-    clicked
+    if selected {
+        painter.hline(
+            (rect.left() + 7.0)..=(rect.right() - 7.0),
+            rect.bottom() - 1.0,
+            Stroke::new(2.0, ACCENT),
+        );
+    }
+    let at = rect.left_center() + Vec2::new(15.0, 0.0);
+    paint_icon(
+        painter,
+        Rect::from_center_size(at, Vec2::splat(15.0)),
+        icon,
+        if selected { ACCENT } else { TEXT_DIM },
+    );
+    painter.text(
+        rect.left_center() + Vec2::new(27.0, 0.0),
+        egui::Align2::LEFT_CENTER,
+        label,
+        FontId::proportional(12.5),
+        if selected { TEXT } else { TEXT_DIM },
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, label)
+    });
+    response
 }
 
 /// Text tabs with an accent underline on the active one.
@@ -721,7 +712,7 @@ pub fn chip(ui: &mut Ui, label: &str, on: bool, enabled: bool) -> egui::Response
     let color = if !enabled {
         TEXT_FAINT
     } else if on {
-        Color32::WHITE
+        CANVAS
     } else {
         TEXT
     };
@@ -751,7 +742,7 @@ pub fn nav_item(ui: &mut Ui, label: &str, selected: bool) -> egui::Response {
         egui::Align2::LEFT_CENTER,
         label,
         FontId::proportional(12.5),
-        if selected { Color32::WHITE } else { TEXT },
+        if selected { CANVAS } else { TEXT },
     );
     resp
 }
@@ -849,10 +840,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn accent_is_the_family_blue() {
-        assert!(ACCENT.b() > 180, "accent should read as blue");
-        assert!(ACCENT.b() > ACCENT.r() + 80);
-        assert!(ACCENT.b() > ACCENT.g());
+    fn copper_accent_and_text_stay_readable() {
+        assert!(ACCENT.r() > 180, "accent should read as copper");
+        assert!(ACCENT.r() > ACCENT.g() + 80);
+        assert!(ACCENT.g() > ACCENT.b());
         // Text must stay clearly lighter than the panel it sits on.
         let text = 0.2126 * f32::from(TEXT.r())
             + 0.7152 * f32::from(TEXT.g())
@@ -878,7 +869,7 @@ mod tests {
         let ctx = egui::Context::default();
         install(&ctx);
         let output = ctx.run_ui(egui::RawInput::default(), |ui| {
-            assert!(segmented(ui, "modes", &["Morph", "Material", "Pose", "Export"], 0).is_none());
+            assert!(!workspace_tab(ui, "Morph", Icon::Preset, true).clicked());
             assert!(text_tabs(ui, "cats", &["Body", "Head"], 0).is_none());
             assert!(!chip(ui, "X", true, true).clicked());
             assert!(!nav_item(ui, "All", true).clicked());

@@ -65,16 +65,20 @@ Linux without a GPU: `Xvfb :99 & DISPLAY=:99 VK_ICD_FILENAMES=/usr/share/vulkan/
 
 ## Editor
 
-The window uses the same dark chrome as OxyBrush: a menu and a centered
-**Morph / Face / Material / Pose / Export** switch, a tool-options bar, an icon rail,
-the viewport, a stacked inspector, a bottom shelf and a status bar.
+The editor uses OxyBrush Beta's dark workspace chrome. **Morph**, **Face**,
+**Material**, **Pose** and **Export** have their own tabs beneath the menu bar.
+The next row holds the active workspace’s controls. **Shelf** on the workspace
+bar shows or hides presets, skin, wardrobe and accessories. Use **Find command**
+(**Ctrl+K**, **Cmd+K** on macOS) to reach project, viewport and workspace actions.
+
+![Pose workspace with the viewport skeleton and inspector](docs/images/workspace-pose.jpg)
 
 - **Shelf:** body presets (procedural silhouette cards), skin-tone swatches
   plus a custom color, the **wardrobe** (clothing and hair) and OxyBrush
   accessories. The rail opens the same pages.
 - **Viewport:** orbit (LMB), pan (RMB/MMB), zoom (wheel). Mesh stats sit in the
   status bar. Hovering or dragging a slider tints the region it affects.
-- **Morph:** search (top bar), category tabs with modified counts, sliders with
+- **Morph:** search (workspace controls), category tabs with modified counts, sliders with
   a value readout, reset and range-end labels. Symmetry links left and right
   (the X axis). Double-click resets a slider. "Modified" hides untouched sliders.
 - **Material, Pose, Export:** the other modes. Reset, randomize and framing stay

@@ -25,6 +25,7 @@ pub struct UiState {
     pub export_path: Option<std::path::PathBuf>,
     pub dialogs: file_dialog::FileDialogState,
     pub right_mode: RightMode,
+    pub commands: Option<crate::commands::Palette>,
     /// Window menu hides the shelf. Rail buttons for presets, skin and
     /// accessories show it again. Default (false) keeps the shelf open.
     pub shelf_collapsed: bool,
@@ -51,7 +52,7 @@ pub enum RightMode {
 }
 
 impl RightMode {
-    /// Order of the centered mode switch.
+    /// Order of the workspace tabs.
     pub const ALL: [Self; 5] = [
         Self::Morph,
         Self::Face,
