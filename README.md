@@ -183,6 +183,12 @@ over their stdin/stdout, with no network involved.
 API: plugins made for other character creators don't run unchanged, but
 [docs/PLUGINS.md](docs/PLUGINS.md) has the API reference and a porting guide.
 
+Use **Plugins → Run Character Creator Python…** for scripts that query the
+active avatar or its skeleton through the compatibility adapter. For native
+document research, `oxy inspect-cc` reports the header of a `.ccAvatar` or
+`.ccProject`. See [interoperability](docs/specs/cc-interop.md).
+
+
 ## Projects, undo and autosave
 
 - **File › New / Open / Open recent / Save / Save as** — projects are small,

@@ -126,14 +126,63 @@ pub fn sdk_dir() -> Option<PathBuf> {
     None
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ScriptMode {
+    #[default]
+    OxyCharacter,
+    CharacterCreator,
+}
+
 /// Start `script` with the SDK on `PYTHONPATH`. `args` are passed to the script.
 pub fn spawn(script: &Path, sdk: Option<&Path>, args: &[String]) -> std::io::Result<Child> {
+    spawn_with_mode(script, sdk, args, ScriptMode::OxyCharacter)
+}
+
+pub fn spawn_with_mode(
+    script: &Path,
+    sdk: Option<&Path>,
+    args: &[String],
+    mode: ScriptMode,
+) -> std::io::Result<Child> {
+    use std::io::{Error, ErrorKind};
+
     // The child runs in the script's folder, so pass an absolute path.
-    let script = &std::path::absolute(script)?;
+    let mut script = std::path::absolute(script)?;
     let mut cmd = Command::new(python_command());
-    cmd.arg("-u").arg(script).args(args);
+    cmd.arg("-u");
+    if mode == ScriptMode::CharacterCreator {
+        if !sdk.is_some_and(|sdk| sdk.join("oxycharacter/cc_compat.py").is_file()) {
+            return Err(Error::new(
+                ErrorKind::NotFound,
+                "Character Creator adapter not found in the OxyCharacter Python SDK",
+            ));
+        }
+        let entry = if script.is_dir() {
+            script.push("main.py");
+            "folder"
+        } else {
+            "script"
+        };
+        if !script
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("py"))
+        {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                "Select a Python .py script or an unpacked plugin folder",
+            ));
+        }
+        if !script.is_file() {
+            return Err(Error::new(
+                ErrorKind::NotFound,
+                format!("Python entry point not found: {}", script.display()),
+            ));
+        }
+        cmd.args(["-m", "oxycharacter.cc_compat", entry]);
+    }
+    cmd.arg(&script).args(args);
     if let Some(sdk) = sdk {
-        let mut paths = vec![sdk.to_path_buf()];
+        let mut paths = vec![std::path::absolute(sdk)?];
         if let Some(existing) = std::env::var_os("PYTHONPATH") {
             paths.extend(std::env::split_paths(&existing));
         }
