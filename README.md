@@ -207,6 +207,10 @@ system dialog.
 
 ## Rig, poses and export
 
+Raised arms carry the shoulders in the viewport and in T-pose export. The
+starter body uses softer skin weights around the shoulders, and you can
+still pose each clavicle directly.
+
 The character carries a 163-bone skeleton (the CC0 MakeHuman default rig:
 body, fingers, toes and face) that **refits to every morph**: joints are
 averages of points that the morph targets move, including sculpts brought

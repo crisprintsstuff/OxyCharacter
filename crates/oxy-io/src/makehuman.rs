@@ -195,11 +195,11 @@ pub fn import(root: &Path) -> Result<CharacterAsset> {
 
     // Keep only vertices used by body faces, in original order.
     let mut remap = vec![u32::MAX; obj.positions.len()];
-    let body_faces: Vec<&Vec<u32>> = obj
+    let body_faces: Vec<&[u32]> = obj
         .faces
         .iter()
         .filter(|(_, g)| *g == body)
-        .map(|(f, _)| f)
+        .map(|(f, _)| f.as_slice())
         .collect();
     for f in &body_faces {
         for &v in *f {
@@ -214,7 +214,7 @@ pub fn import(root: &Path) -> Result<CharacterAsset> {
         }
     }
     let mut indices = Vec::new();
-    for f in body_faces {
+    for f in &body_faces {
         for k in 1..f.len() - 1 {
             indices.extend([f[0], f[k], f[k + 1]].map(|v| remap[v as usize]));
         }
@@ -248,6 +248,7 @@ pub fn import(root: &Path) -> Result<CharacterAsset> {
         &obj.positions,
         &remap,
         &base.positions,
+        &body_faces,
         &mut aux_remap,
         &mut aux,
     )?;
@@ -285,6 +286,102 @@ fn json_err(file: &Path, msg: &str) -> IoError {
     IoError::Invalid(format!("{}: {msg}", file.display()))
 }
 
+fn body_neighbors(faces: &[&[u32]], remap: &[u32], count: usize) -> Vec<Vec<usize>> {
+    let mut neighbors = vec![Vec::new(); count];
+    for face in faces {
+        // Use polygon edges so a quad's triangulation does not favor a diagonal.
+        for (&a, &b) in face.iter().zip(face.iter().cycle().skip(1)) {
+            let a = remap[a as usize] as usize;
+            let b = remap[b as usize] as usize;
+            if a != b {
+                neighbors[a].push(b);
+                neighbors[b].push(a);
+            }
+        }
+    }
+    for ring in &mut neighbors {
+        ring.sort_unstable();
+        ring.dedup();
+    }
+    neighbors
+}
+
+/// Smooth the starter weights before the export's four-influence limit.
+fn soften_shoulders(bones: &[Bone], neighbors: &[Vec<usize>], weights: &mut [Vec<(u16, f32)>]) {
+    let shoulder_joints: Vec<bool> = bones
+        .iter()
+        .map(|bone| {
+            matches!(
+                bone.name.as_str(),
+                "clavicle.L" | "shoulder01.L" | "clavicle.R" | "shoulder01.R"
+            )
+        })
+        .collect();
+    if !shoulder_joints.contains(&true) {
+        return;
+    }
+    let mut current = weights.to_vec();
+    for row in &mut current {
+        let sum: f32 = row.iter().map(|p| p.1).sum();
+        for (_, weight) in row {
+            *weight /= sum;
+        }
+    }
+    let support: Vec<f32> = current
+        .iter()
+        .map(|row| {
+            row.iter()
+                .filter(|&&(bone, _)| shoulder_joints[bone as usize])
+                .map(|p| p.1)
+                .sum()
+        })
+        .collect();
+    let active: Vec<_> = neighbors
+        .iter()
+        .enumerate()
+        .filter_map(|(vertex, ring)| {
+            if ring.is_empty() || current[vertex].is_empty() {
+                return None;
+            }
+            let adjacent = ring.iter().map(|&n| support[n]).sum::<f32>() / ring.len() as f32;
+            let mix = 0.6 * (4.0 * support[vertex].max(adjacent)).min(1.0);
+            (mix > 0.0).then_some((vertex, mix))
+        })
+        .collect();
+    let mut next = current.clone();
+    let mut mixed = vec![0.0; bones.len()];
+    for _ in 0..4 {
+        for &(vertex, mix) in &active {
+            let ring = &neighbors[vertex];
+            let count = ring.iter().filter(|&&n| !current[n].is_empty()).count();
+            if count == 0 {
+                continue;
+            }
+            mixed.fill(0.0);
+            for &(bone, weight) in &current[vertex] {
+                mixed[bone as usize] += weight * (1.0 - mix);
+            }
+            let share = mix / count as f32;
+            for &neighbor in ring {
+                for &(bone, weight) in &current[neighbor] {
+                    mixed[bone as usize] += weight * share;
+                }
+            }
+            next[vertex].clear();
+            next[vertex].extend(
+                mixed
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(bone, &weight)| (weight > 1e-5).then_some((bone as u16, weight))),
+            );
+        }
+        std::mem::swap(&mut current, &mut next);
+    }
+    for (vertex, _) in active {
+        std::mem::swap(&mut weights[vertex], &mut current[vertex]);
+    }
+}
+
 /// Read the MakeHuman default skeleton and weights, if present.
 ///
 /// Joints are averages of listed vertices. Vertices that are not part of the
@@ -295,6 +392,7 @@ fn read_rig(
     obj_positions: &[Vec3],
     remap: &[u32],
     body: &[Vec3],
+    body_faces: &[&[u32]],
     aux_remap: &mut [u32],
     aux: &mut Vec<Vec3>,
 ) -> Result<Option<Rig>> {
@@ -409,11 +507,17 @@ fn read_rig(
             let (Some(v), Some(w)) = (e[0].as_u64(), e[1].as_f64()) else {
                 continue;
             };
+            let weight = w as f32;
+            if !weight.is_finite() || weight <= 0.0 {
+                continue;
+            }
             if let Some(&n) = remap.get(v as usize).filter(|&&n| n != u32::MAX) {
-                pairs[n as usize].push((bi as u16, w as f32));
+                pairs[n as usize].push((bi as u16, weight));
             }
         }
     }
+    let neighbors = body_neighbors(body_faces, remap, body.len());
+    soften_shoulders(&bones, &neighbors, &mut pairs);
     let skin = pairs.into_iter().map(Influence::from_pairs).collect();
 
     // Aux points follow their nearest body vertices for morphs that don't move them.
@@ -680,6 +784,37 @@ pub fn bounds(p: &[Vec3]) -> (Vec3, Vec3) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn softens_the_shoulder_transition_without_spreading_across_the_body() {
+        let bones = ["clavicle.L", "spine01"].map(|name| Bone {
+            name: name.into(),
+            parent: None,
+            head: 0,
+            tail: 0,
+            roll_plane: None,
+        });
+        let faces: &[&[u32]] = &[&[0, 1, 2, 3]];
+        assert_eq!(body_neighbors(faces, &[0, 1, 2, 3], 4)[0], [1, 3]);
+
+        let neighbors = [vec![1], vec![0, 2], vec![1, 3], vec![2]];
+        let mut raw = [
+            vec![(0, 1.0)],
+            vec![(1, 1.0)],
+            vec![(1, 1.0)],
+            vec![(1, 1.0)],
+        ];
+        soften_shoulders(&bones, &neighbors, &mut raw);
+        let shoulder = |row: &[(u16, f32)]| row.iter().find(|p| p.0 == 0).map_or(0.0, |p| p.1);
+        assert!(shoulder(&raw[0]) > shoulder(&raw[1]));
+        assert!(shoulder(&raw[0]) - shoulder(&raw[1]) < 0.5);
+        assert!(shoulder(&raw[1]) > 0.0);
+        assert_eq!(&raw[2..], &[vec![(1, 1.0)], vec![(1, 1.0)]]);
+        for row in raw {
+            let normalized = Influence::from_pairs(row);
+            assert!((normalized.weights.iter().sum::<f32>() - 1.0).abs() < 1e-5);
+        }
+    }
 
     #[test]
     fn labels_and_mirrors() {

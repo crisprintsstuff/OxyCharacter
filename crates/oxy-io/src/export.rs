@@ -401,7 +401,9 @@ pub fn character_glb(
         let mut bind = rig.bind_matrices(&ev.joints);
         if opts.bind_pose == BindPose::TPose {
             // Pose everything into the T-pose and make that the bind pose.
-            let local = pose::solve(rig, &bind, pose::preset("T-pose").expect("built-in preset"));
+            let mut local =
+                pose::solve(rig, &bind, pose::preset("T-pose").expect("built-in preset"));
+            pose::follow_arm_elevation(rig, &bind, &mut local, |_| false);
             let posed = rig.pose_matrices(&bind, &local);
             let mats: Vec<Mat4> = posed
                 .iter()

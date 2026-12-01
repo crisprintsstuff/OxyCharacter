@@ -18,6 +18,8 @@ development branch. Publishing a version is a git tag; see
 - Optional desktop shortcut in the Windows setup wizard.
 
 ### Fixed
+- Smooth starter-body shoulder weights and let the clavicles follow raised
+  arms in the viewport and T-pose export.
 - Build the Windows portable package as a ZIP and validate it with a ZIP
   reader before release. This restores Windows extraction and OxyStudio
   installation.

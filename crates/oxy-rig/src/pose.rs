@@ -124,6 +124,55 @@ pub fn solve(rig: &Rig, bind: &[Mat4], preset: &Preset) -> Vec<Quat> {
     local
 }
 
+/// Let the clavicles share positive arm elevation on the starter rig. Call
+/// after applying pose offsets so manual arm poses use the same correction.
+/// Keep an explicitly posed clavicle under the artist's control.
+pub fn follow_arm_elevation(
+    rig: &Rig,
+    bind: &[Mat4],
+    local: &mut [Quat],
+    clavicle_edited: impl Fn(&str) -> bool,
+) {
+    let posed = rig.pose_matrices(bind, local);
+    for (clavicle, upper_arm, side) in [
+        ("clavicle.L", "upperarm01.L", 1.0),
+        ("clavicle.R", "upperarm01.R", -1.0),
+    ] {
+        if clavicle_edited(clavicle) {
+            continue;
+        }
+        let (Some(clavicle), Some(upper_arm)) =
+            (rig.bone_index(clavicle), rig.bone_index(upper_arm))
+        else {
+            continue;
+        };
+        // The clavicle must support this arm for the counter-rotation
+        // to cancel the change in orientation of its parent.
+        let has_clavicle =
+            std::iter::successors(rig.bones[upper_arm].parent, |&bone| rig.bones[bone].parent)
+                .any(|bone| bone == clavicle);
+        if !has_clavicle {
+            continue;
+        }
+        // Compare directions in the clavicle's bind frame so torso rotation
+        // does not contribute to the elevation.
+        let rest = bind[upper_arm].y_axis.y;
+        let raised = (bind[clavicle] * posed[clavicle].inverse() * posed[upper_arm])
+            .y_axis
+            .y;
+        let elevation = raised.clamp(-1.0, 1.0).asin() - rest.clamp(-1.0, 1.0).asin();
+        if elevation <= 1e-4 {
+            continue;
+        }
+        let axis = (posed[clavicle] * bind[clavicle].inverse())
+            .transform_vector3(Vec3::Z)
+            .normalize();
+        let lift = Quat::from_axis_angle(axis, side * elevation * 0.18);
+        rig.turn_world(bind, local, clavicle, lift);
+        rig.turn_world(bind, local, upper_arm, lift.conjugate());
+    }
+}
+
 /// Reflect a pose across the character's X=0 plane, swapping paired .L/.R
 /// bones. Each rotation is expressed in the opposite bone's bind frame.
 /// Center bones reflect in place, and unpaired side bones keep their rotation.
@@ -157,6 +206,52 @@ pub fn mirror(rig: &Rig, bind: &[Mat4], local: &[Quat]) -> Vec<Quat> {
 mod tests {
     use super::*;
     use crate::{Bone, Influence, Joint};
+
+    #[test]
+    fn shoulder_follows_without_changing_arm_orientation() {
+        let rig = Rig {
+            bones: vec![
+                Bone {
+                    name: "clavicle.L".into(),
+                    parent: None,
+                    head: 0,
+                    tail: 1,
+                    roll_plane: None,
+                },
+                Bone {
+                    name: "upperarm01.L".into(),
+                    parent: Some(0),
+                    head: 1,
+                    tail: 2,
+                    roll_plane: None,
+                },
+            ],
+            ..Rig::default()
+        };
+        let bind = rig.bind_matrices(&[Vec3::ZERO, Vec3::X, Vec3::new(1.5, -1.0, 0.0)]);
+        let mut rest = solve(&rig, &bind, preset("Rest (A-pose)").unwrap());
+        follow_arm_elevation(&rig, &bind, &mut rest, |_| false);
+        assert_eq!(rest, [Quat::IDENTITY; 2]);
+
+        let local = solve(&rig, &bind, preset("T-pose").unwrap());
+        let raw = rig.pose_matrices(&bind, &local);
+        let mut corrected = local.clone();
+        follow_arm_elevation(&rig, &bind, &mut corrected, |_| false);
+        let posed = rig.pose_matrices(&bind, &corrected);
+        assert!(posed[1].w_axis.y > raw[1].w_axis.y + 0.1);
+        for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
+            assert!(
+                posed[1]
+                    .transform_vector3(axis)
+                    .distance(raw[1].transform_vector3(axis))
+                    < 1e-5
+            );
+        }
+
+        let mut manual = local.clone();
+        follow_arm_elevation(&rig, &bind, &mut manual, |name| name == "clavicle.L");
+        assert_eq!(manual, local);
+    }
 
     #[test]
     fn mirror_swaps_side_rotations_in_their_bind_frames() {
