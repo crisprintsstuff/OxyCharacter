@@ -43,8 +43,27 @@ pub fn ui_system(
             .max_rect(ctx.viewport_rect()),
     );
     let ed = &mut *editor;
+    ed.poll_avatar_import();
+    if state.base_revision != ed.base_revision {
+        state.base_revision = ed.base_revision;
+        if ed.session().has_embedded_base() {
+            state.right_mode = RightMode::Pose;
+            if state.left_tab == LeftTab::Presets {
+                state.left_tab = LeftTab::Skin;
+            }
+            state.inspector_collapsed = false;
+        } else {
+            state.right_mode = RightMode::Morph;
+        }
+        state.quick_morph = None;
+        state.accessory_focus = None;
+        state.wardrobe_focus = None;
+        let (lo, hi) = oxy_io::makehuman::bounds(&ed.asset.mesh.base.positions);
+        *orbit = Orbit::full_body(hi.y - lo.y);
+    }
+    let loading_avatar = ed.session().avatar_import_running();
     let previous_hover = ed.hovered.take();
-    if state.name_dialog.is_none() && state.delete_pose.is_none() {
+    if !loading_avatar && state.name_dialog.is_none() && state.delete_pose.is_none() {
         commands::shortcut(&ctx, &mut state);
         if state.commands.is_none() {
             ui::shortcuts(&ctx, ed);
@@ -77,7 +96,18 @@ pub fn ui_system(
     help_window(&ctx, &mut state.help_open);
     about_window(&ctx, ed, &mut state.about_open);
 
-    state.pointer_busy = state.commands.is_some()
+    if ed.session().avatar_import_running() {
+        egui::Modal::new("opening-avatar".into()).show(&ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("Opening Character Creator avatar…");
+            });
+        });
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+    }
+
+    state.pointer_busy = ed.session().avatar_import_running()
+        || state.commands.is_some()
         || state.name_dialog.is_some()
         || state.delete_pose.is_some()
         || ctx.egui_is_using_pointer();
@@ -512,18 +542,22 @@ fn pose_tools(
     orbit: &mut Orbit,
     height: f32,
 ) {
-    let names: Vec<&str> = oxy_rig::pose::PRESETS.iter().map(|p| p.name).collect();
-    let current = names.get(ed.pose).copied().unwrap_or("Pose");
-    egui::ComboBox::from_id_salt("pose-quick")
-        .selected_text(current)
-        .width(140.0)
-        .show_ui(ui, |ui| {
-            for (i, name) in names.iter().enumerate() {
-                if ui.selectable_label(ed.pose == i, *name).clicked() {
-                    ed.set_pose(i);
+    if ed.session().has_embedded_base() {
+        ui.label("Imported rest shape");
+    } else {
+        let names: Vec<&str> = oxy_rig::pose::PRESETS.iter().map(|p| p.name).collect();
+        let current = names.get(ed.pose).copied().unwrap_or("Pose");
+        egui::ComboBox::from_id_salt("pose-quick")
+            .selected_text(current)
+            .width(140.0)
+            .show_ui(ui, |ui| {
+                for (i, name) in names.iter().enumerate() {
+                    if ui.selectable_label(ed.pose == i, *name).clicked() {
+                        ed.set_pose(i);
+                    }
                 }
-            }
-        });
+            });
+    }
     if ui
         .add_enabled(ed.asset.rig.is_some(), egui::Button::new("Save pose…"))
         .clicked()

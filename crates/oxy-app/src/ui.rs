@@ -21,6 +21,7 @@ pub struct UiState {
     pub preset_filter: Option<&'static str>,
     pub pointer_busy: bool,
     pub styled: bool,
+    pub base_revision: u64,
     /// Set when the user confirms an export path; the export system consumes it.
     pub export_path: Option<std::path::PathBuf>,
     pub dialogs: file_dialog::FileDialogState,
@@ -822,6 +823,10 @@ pub(crate) fn pose_list(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState)
         );
         return;
     }
+    if ed.session().has_embedded_base() {
+        saved_pose_list(ui, ed, state);
+        return;
+    }
     ui.horizontal(|ui| {
         ui.selectable_value(&mut state.saved_poses, false, "Built-in");
         ui.selectable_value(&mut state.saved_poses, true, "Saved");
@@ -1041,7 +1046,10 @@ pub(crate) fn pose_properties(ui: &mut egui::Ui, ed: &mut Editor) {
     );
     ui.checkbox(&mut ed.show_skeleton, "Show skeleton");
     let mirror = ui
-        .button("Mirror pose")
+        .add_enabled(
+            !ed.session().has_embedded_base(),
+            egui::Button::new("Mirror pose"),
+        )
         .on_hover_text("Flip the current pose left to right")
         .clicked();
     ui.separator();
@@ -1251,7 +1259,7 @@ pub(crate) fn document_windows(ctx: &egui::Context, ed: &mut Editor) {
     if let Some(after) = ed.session().confirm.clone() {
         let what = match after {
             After::New => "starting a new character",
-            After::Open(_) => "opening another project",
+            After::Open(_) => "opening another file",
             After::Quit => "quitting",
         };
         let mut answer: Option<Option<bool>> = None;
@@ -1262,11 +1270,7 @@ pub(crate) fn document_windows(ctx: &egui::Context, ed: &mut Editor) {
             .show(ctx, |ui| {
                 ui.label(format!(
                     "Save changes to {} before {what}?",
-                    ed.session()
-                        .path
-                        .as_ref()
-                        .and_then(|p| p.file_name())
-                        .map_or("Untitled".into(), |n| n.to_string_lossy().into_owned())
+                    ed.session().document_name()
                 ));
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {

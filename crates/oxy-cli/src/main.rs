@@ -247,7 +247,6 @@ fn run_plugin(bundle: &str, script: &str, rest: &[&str]) -> Result<(), String> {
     use oxy_plugin::api::SimpleHost;
     use oxy_plugin::runner::ScriptMode;
 
-    let mut asset = load(bundle)?;
     let mut mode = ScriptMode::OxyCharacter;
     let (mut open, mut morphs, mut script_args) = (None, None, Vec::new());
     let mut it = rest.iter();
@@ -266,6 +265,19 @@ fn run_plugin(bundle: &str, script: &str, rest: &[&str]) -> Result<(), String> {
             }
         }
     }
+    let project = open
+        .map(|p| oxy_project::Project::load(Path::new(p)).map_err(|e| format!("{p}: {e}")))
+        .transpose()?;
+    let embedded = project
+        .as_ref()
+        .map(oxy_project::Project::embedded_asset)
+        .transpose()
+        .map_err(|e| e.to_string())?
+        .flatten();
+    let mut asset = match embedded {
+        Some((asset, _)) => asset,
+        None => load(bundle)?,
+    };
     if let Some(dir) = morphs {
         let (list, errors) = oxybrush::load_custom_morphs(Path::new(dir), &asset);
         for e in errors {
@@ -292,9 +304,7 @@ fn run_plugin(bundle: &str, script: &str, rest: &[&str]) -> Result<(), String> {
 
     let mut host = SimpleHost::new(asset);
     host.wardrobe_items = wardrobe_items;
-    if let Some(p) = open {
-        let mut project =
-            oxy_project::Project::load(Path::new(p)).map_err(|e| format!("{p}: {e}"))?;
+    if let Some(mut project) = project {
         for w in project.reconcile(&host.asset) {
             eprintln!("note: {w}");
         }

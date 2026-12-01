@@ -123,12 +123,18 @@ impl Cursor<'_> {
         self.0 = b;
         Ok(a)
     }
+    fn array(&mut self, count: usize, stride: usize) -> Result<&[u8]> {
+        let bytes = count
+            .checked_mul(stride)
+            .ok_or_else(|| IoError::Invalid("bundle array size overflow".into()))?;
+        self.take(bytes)
+    }
     fn u32(&mut self) -> Result<u32> {
         Ok(u32::from_le_bytes(self.take(4)?.try_into().unwrap()))
     }
     fn u32s(&mut self, n: usize, bound: usize, what: &str) -> Result<Vec<u32>> {
         let v: Vec<u32> = self
-            .take(n * 4)?
+            .array(n, 4)?
             .as_chunks::<4>()
             .0
             .iter()
@@ -141,7 +147,7 @@ impl Cursor<'_> {
     }
     fn vec3s(&mut self, n: usize) -> Result<Vec<Vec3>> {
         Ok(self
-            .take(n * 12)?
+            .array(n, 12)?
             .as_chunks::<12>()
             .0
             .iter()
@@ -156,7 +162,12 @@ impl Cursor<'_> {
 pub fn read(mut r: impl Read) -> Result<CharacterAsset> {
     let mut buf = Vec::new();
     r.read_to_end(&mut buf)?;
-    let mut c = Cursor(&buf);
+    read_slice(&buf)
+}
+
+/// Decode a bundle already held in memory.
+pub fn read_slice(data: &[u8]) -> Result<CharacterAsset> {
+    let mut c = Cursor(data);
     if c.take(4)? != MAGIC {
         return Err(IoError::Invalid("not an .oxyb bundle".into()));
     }
@@ -194,7 +205,7 @@ pub fn read(mut r: impl Read) -> Result<CharacterAsset> {
         Some((rv, ri)) => {
             let map = c.u32s(rv, n, "render map")?;
             let uvs = c
-                .take(rv * 8)?
+                .array(rv, 8)?
                 .as_chunks::<8>()
                 .0
                 .iter()

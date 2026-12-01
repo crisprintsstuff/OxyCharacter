@@ -98,7 +98,9 @@ The optional Character Creator Python adapter uses the existing plugin host
 for supported calls. Native file investigation starts with a bounded header
 probe and matched authoring and export fixtures. The named body and local
 sculpt caches produce separate bundles. The body's native pose and skin
-can be recovered from its linked skin palette. See
+can be recovered from its linked skin palette. The editor opens that
+body with its rig and embeds the base in saved projects. See
+[ADR 0019](adr/0019-open-native-avatars.md),
 [ADR 0018](adr/0018-native-avatar-skin.md), [ADR 0017](adr/0017-native-avatar-body.md),
 [ADR 0015](adr/0015-character-creator-python-adapter.md) and
 [the interoperability spec](specs/cc-interop.md).
@@ -231,7 +233,7 @@ file dialog when a desktop portal is available, and a typed path otherwise
 Not yet: preset saving, slider favourites.
 
 Original plan:
-- `oxy-project`: save/load parameters (RON), asset references by stable IDs, schema versioning + migrations.
+- `oxy-project`: save/load project JSON, topology fingerprints, embedded imported bases and schema versioning.
 - Undo/redo command stack; slider search; categories (face → nose → bridge…); symmetry toggle; presets/randomize.
 
 ### M4 — Materials (weeks 9–11) ✅ *implemented* (procedural; see ROADMAP and ADR 0006)

@@ -289,7 +289,7 @@ fn main() -> ExitCode {
     editor.load_custom_morphs();
     editor.init_session(&user_dir);
     if let Some(p) = &args.open {
-        if !editor.open_project(p) {
+        if !editor.open_path(p) {
             eprintln!("{}", editor.status);
             return ExitCode::FAILURE;
         }
@@ -332,7 +332,7 @@ fn main() -> ExitCode {
             }
         }
     }
-    editor.show_skeleton = args.skeleton;
+    editor.show_skeleton |= args.skeleton;
     if let Some(spec) = &args.wear {
         editor.wear_specs(spec);
         // A scripted `--wear` with no project is the starting document, not an
@@ -382,6 +382,9 @@ fn main() -> ExitCode {
         s.dialog_request = Some(kind);
     }
 
+    let base_revision = editor.base_revision;
+    let imported_base = editor.session().has_embedded_base();
+    let use_pose = args.pose_tab || imported_base;
     App::new()
         .insert_resource(ClearColor(Color::srgb(
             theme::VIEWPORT_BG_SRGB[0],
@@ -404,6 +407,7 @@ fn main() -> ExitCode {
         .insert_resource(ViewportRect::default())
         .init_resource::<viewport_pose::PoseGesture>()
         .insert_resource(UiState {
+            base_revision,
             plugins: crate::plugins::PluginState {
                 request: args
                     .run_plugin
@@ -413,15 +417,17 @@ fn main() -> ExitCode {
             },
             right_mode: if args.material_tab {
                 ui::RightMode::Material
-            } else if args.pose_tab {
-                ui::RightMode::Pose
-            } else if args.face_tab {
+            } else if args.face_tab && !args.pose_tab {
                 ui::RightMode::Face
+            } else if use_pose {
+                ui::RightMode::Pose
             } else {
                 ui::RightMode::Morph
             },
             left_tab: if args.wardrobe_tab {
                 ui::LeftTab::Wardrobe
+            } else if imported_base {
+                ui::LeftTab::Skin
             } else {
                 ui::LeftTab::Presets
             },

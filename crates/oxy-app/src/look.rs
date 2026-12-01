@@ -18,6 +18,7 @@ pub const VIEW_TEXTURE_SIZE: u32 = 1024;
 
 #[derive(Resource)]
 pub struct LookAssets {
+    base_revision: u64,
     albedo: Handle<Image>,
     normal: Handle<Image>,
     orm: Handle<Image>,
@@ -70,6 +71,7 @@ pub fn setup_look(
 ) {
     let textured = editor.asset.render.is_some();
     let look = LookAssets {
+        base_revision: editor.base_revision,
         albedo: images.add(placeholder([200, 160, 140, 255], true)),
         normal: images.add(placeholder([128, 128, 255, 255], false)),
         orm: images.add(placeholder([255, 140, 0, 255], false)),
@@ -78,15 +80,8 @@ pub fn setup_look(
         baked: None,
         baked_eyes: None,
     };
-    if textured {
-        if let Some(mut m) = materials.get_mut(&character.0) {
-            m.base_color = Color::WHITE;
-            m.base_color_texture = Some(look.albedo.clone());
-            m.normal_map_texture = Some(look.normal.clone());
-            m.metallic_roughness_texture = Some(look.orm.clone());
-            m.perceptual_roughness = 1.0;
-            m.metallic = 0.0;
-        }
+    if let Some(mut material) = materials.get_mut(&character.0) {
+        set_skin_textures(&mut material, &look, textured);
     }
     // Eyes: fixed topology/UVs, positions updated with the body.
     let proto = oxy_material::eye::eyeball(0.012, 24, 32);
@@ -129,13 +124,33 @@ pub fn setup_look(
     commands.insert_resource(look);
 }
 
+fn set_skin_textures(material: &mut StandardMaterial, look: &LookAssets, textured: bool) {
+    material.base_color_texture = textured.then(|| look.albedo.clone());
+    material.normal_map_texture = textured.then(|| look.normal.clone());
+    material.metallic_roughness_texture = textured.then(|| look.orm.clone());
+    material.perceptual_roughness = if textured { 1.0 } else { 0.55 };
+    if textured {
+        material.base_color = Color::WHITE;
+    }
+}
+
 /// Re-bake textures when the look changed (not while a slider is dragged).
 pub fn bake_textures(
     mut look: ResMut<LookAssets>,
     mut images: ResMut<Assets<Image>>,
     editor: Res<Editor>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    character: Single<&MeshMaterial3d<StandardMaterial>, With<Character>>,
     ui: Res<UiState>,
 ) {
+    if look.base_revision != editor.base_revision {
+        look.base_revision = editor.base_revision;
+        look.baker = None;
+        look.baked = None;
+        if let Some(mut material) = materials.get_mut(&character.0) {
+            set_skin_textures(&mut material, &look, editor.asset.render.is_some());
+        }
+    }
     if ui.pointer_busy {
         return;
     }

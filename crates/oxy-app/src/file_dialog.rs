@@ -48,7 +48,7 @@ impl DialogLocation {
 impl PathDialog {
     pub fn title(self) -> &'static str {
         match self {
-            PathDialog::Open => "Open project",
+            PathDialog::Open => "Open project or avatar",
             PathDialog::SaveAs => "Save project as",
             PathDialog::Export => "Export glTF",
             PathDialog::ImportOxb => "Import OxyBrush file",
@@ -86,7 +86,10 @@ impl PathDialog {
 
     fn prompt(self) -> &'static str {
         match self {
-            PathDialog::Open | PathDialog::SaveAs => "OxyCharacter project (.oxyc):",
+            PathDialog::Open => {
+                "OxyCharacter project (.oxyc) or Character Creator avatar (.ccAvatar):"
+            }
+            PathDialog::SaveAs => "OxyCharacter project (.oxyc):",
             PathDialog::Export => "glTF binary (.glb):",
             PathDialog::ImportOxb => "OxyBrush project (.oxb):",
         }
@@ -94,7 +97,7 @@ impl PathDialog {
 
     fn pending_status(self) -> &'static str {
         match self {
-            PathDialog::Open => "Choose a project to open…",
+            PathDialog::Open => "Choose a project or avatar to open…",
             PathDialog::SaveAs => "Choose where to save the project…",
             PathDialog::Export => "Choose where to export the .glb…",
             PathDialog::ImportOxb => "Choose an OxyBrush .oxb file…",
@@ -312,13 +315,20 @@ const EXPORT_DIR: &str = "exports";
 
 fn location_for_editor(ed: &Editor, kind: PathDialog) -> DialogLocation {
     let s = ed.session();
-    location_for(
+    let mut location = location_for(
         kind,
         s.path.as_deref(),
         &s.recent,
         &s.user_dir,
         Path::new(EXPORT_DIR),
-    )
+    );
+    if s.path.is_none() && s.has_embedded_base() && kind.is_save() {
+        let name = s.document_name();
+        if let Some(stem) = Path::new(&name).file_stem().and_then(|s| s.to_str()) {
+            location.file_name = format!("{stem}.{}", kind.extension());
+        }
+    }
+    location
 }
 
 fn prepare_directory(dir: &Path) -> PathBuf {
@@ -336,8 +346,15 @@ fn native_future(kind: PathDialog, loc: DialogLocation) -> DialogFuture {
     Box::pin(async move {
         let dialog = rfd::AsyncFileDialog::new()
             .set_title(&title)
-            .set_directory(&dir)
-            .add_filter(&filter, &[ext.as_str()]);
+            .set_directory(&dir);
+        let dialog = if kind == PathDialog::Open {
+            dialog
+                .add_filter("Projects and avatars", &["oxyc", "ccAvatar", "ccavatar"])
+                .add_filter("OxyCharacter project", &["oxyc"])
+                .add_filter("Character Creator avatar", &["ccAvatar", "ccavatar"])
+        } else {
+            dialog.add_filter(&filter, &[ext.as_str()])
+        };
         let picked = if save {
             dialog.set_file_name(&name).save_file().await
         } else {
@@ -372,7 +389,7 @@ pub fn launch(ed: &mut Editor, kind: PathDialog, files: &mut FileDialogState) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .is_some();
-    if busy || ed.session().dialog.is_some() {
+    if busy || ed.session().dialog.is_some() || ed.session().avatar_import_running() {
         return;
     }
     let typed = ed.session().force_typed

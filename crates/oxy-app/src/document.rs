@@ -7,11 +7,13 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::thread::{self, JoinHandle};
 
 use bevy::prelude::*;
 use oxy_io::oxybrush::{CustomMorph, CUSTOM_PREFIX};
+use oxy_io::CharacterAsset;
 use oxy_morph::Params;
-use oxy_project::{AccessoryEntry, BaseRef, History, Project, WardrobeEntry};
+use oxy_project::{AccessoryEntry, BaseRef, EmbeddedBase, History, Project, WardrobeEntry};
 
 use crate::bridge::AccessoryItem;
 use crate::editor::Editor;
@@ -65,11 +67,34 @@ pub enum PathDialog {
     ImportOxb,
 }
 
+type Avatar = (CharacterAsset, EmbeddedBase);
+
+struct AvatarImport {
+    source: PathBuf,
+    worker: JoinHandle<Result<Avatar, String>>,
+}
+
+fn is_avatar(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("ccavatar"))
+}
+
+fn read_avatar(path: &Path) -> Result<Avatar, String> {
+    let mut asset = oxy_io::cc_native::read_rigged_body(path).map_err(|e| e.to_string())?;
+    asset.meta.name = file_name(path);
+    let bundle = EmbeddedBase::encode(&asset).map_err(|e| e.to_string())?;
+    Ok((asset, bundle))
+}
+
 pub struct Session {
     pub history: History<DocState>,
     /// State at the last save/open (to know if there are unsaved changes).
     pub saved: DocState,
     pub path: Option<PathBuf>,
+    home_asset: Option<CharacterAsset>,
+    embedded_base: Option<EmbeddedBase>,
+    avatar_import: Option<AvatarImport>,
+    avatar_name: Option<String>,
     pub recent: Vec<PathBuf>,
     pub user_dir: PathBuf,
     pub saved_poses: Vec<oxy_io::pose_preset::Entry>,
@@ -104,12 +129,25 @@ impl Session {
     fn recent_path(&self) -> PathBuf {
         self.user_dir.join("recent.json")
     }
-    pub fn title(&self, dirty: bool) -> String {
-        let name = self
-            .path
+    pub fn avatar_import_running(&self) -> bool {
+        self.avatar_import.is_some()
+    }
+
+    pub fn has_embedded_base(&self) -> bool {
+        self.embedded_base.is_some()
+    }
+
+    pub fn document_name(&self) -> String {
+        self.path
             .as_ref()
             .and_then(|p| p.file_name())
-            .map_or("Untitled".into(), |n| n.to_string_lossy().into_owned());
+            .map(|n| n.to_string_lossy().into_owned())
+            .or_else(|| self.avatar_name.clone())
+            .unwrap_or_else(|| "Untitled".into())
+    }
+
+    pub fn title(&self, dirty: bool) -> String {
+        let name = self.document_name();
         format!("OxyCharacter — {name}{}", if dirty { " *" } else { "" })
     }
 }
@@ -187,6 +225,10 @@ impl Editor {
             history: History::new(self.snapshot_uncached(), 200),
             saved: self.snapshot_uncached(),
             path: None,
+            home_asset: None,
+            embedded_base: None,
+            avatar_import: None,
+            avatar_name: None,
             recent: Vec::new(),
             user_dir: user_dir.to_owned(),
             saved_poses,
@@ -341,7 +383,8 @@ impl Editor {
 
     pub fn has_unsaved_changes(&mut self) -> bool {
         let now = self.snapshot();
-        now != self.session().saved
+        let session = self.session();
+        now != session.saved || (session.has_embedded_base() && session.path.is_none())
     }
 
     /// Put the editor into `state` (undo/redo, open, recover).
@@ -500,6 +543,9 @@ impl Editor {
     pub fn build_project(&mut self) -> Project {
         let snap = self.snapshot();
         let mut p = Project::new(BaseRef::of(&self.asset));
+        if let Some(bundle) = &self.session().embedded_base {
+            p.embed_base(bundle.clone());
+        }
         p.set_params(&self.asset, &snap.params);
         p.skin = snap.skin;
         p.pose = oxy_rig::pose::PRESETS[snap.pose].name.into();
@@ -528,6 +574,10 @@ impl Editor {
 
     /// Save to `path` (atomically); updates title, recent files and the clean state.
     pub fn save_project(&mut self, path: &Path) -> bool {
+        if is_avatar(path) {
+            self.status = "Save as an .oxyc project to keep the original avatar file".into();
+            return false;
+        }
         let path = if path.extension().is_none() {
             path.with_extension(oxy_project::EXTENSION)
         } else {
@@ -552,26 +602,131 @@ impl Editor {
         }
     }
 
-    /// Open a project file, replacing the current document.
-    pub fn open_project(&mut self, path: &Path) -> bool {
-        let mut project = match Project::load(path) {
-            Ok(p) => p,
-            Err(e) => {
-                self.status = format!("Could not open {}: {e}", path.display());
-                return false;
-            }
-        };
-        let mut notes = project.reconcile(&self.asset);
-        notes.extend(self.apply_project(&project));
+    fn replace_base(&mut self, asset: CharacterAsset, bundle: Option<EmbeddedBase>) {
+        let mut session = self.session.take().expect("session initialised");
+        let keep_home = session.embedded_base.is_none() && bundle.is_some();
+        session.avatar_name = bundle.as_ref().map(|_| asset.meta.name.clone());
+        session.embedded_base = bundle;
+        session.cache = None;
+
+        let mut next = Editor::new(asset, &session.user_dir);
+        next.base_revision = self.base_revision.wrapping_add(1);
+        next.bridge.launch = self.bridge.launch;
+        next.load_custom_morphs();
+        // Remove entities from the previous document even if this one is empty.
+        next.accessories_dirty = true;
+        next.clothing_dirty = true;
+        next.show_skeleton = session.has_embedded_base();
+        let previous = std::mem::replace(self, next);
+        if keep_home {
+            session.home_asset = Some(previous.asset);
+        }
+        self.session = Some(session);
+    }
+
+    fn restore_home_base(&mut self) {
+        if let Some(asset) = self.session_mut().home_asset.take() {
+            self.replace_base(asset, None);
+        }
+    }
+
+    fn finish_open(&mut self, path: Option<PathBuf>, notes: Vec<String>) {
         let snap = self.snapshot();
         let s = self.session_mut();
         s.history.reset(snap.clone());
         s.saved = snap;
-        s.path = Some(path.to_owned());
+        s.path = path;
         s.notes = notes;
+        if s.autosaved.take().is_some() {
+            let _ = std::fs::remove_file(s.autosave_path());
+        }
+        s.since_autosave = 0.0;
+    }
+
+    fn activate_avatar(&mut self, source: &Path, asset: CharacterAsset, bundle: EmbeddedBase) {
+        self.replace_base(asset, Some(bundle));
+        self.finish_open(None, Vec::new());
+        self.add_recent(source);
+        self.status = format!("Opened {} as a rigged body", file_name(source));
+    }
+
+    /// Open a path synchronously before the editor window starts.
+    pub fn open_path(&mut self, path: &Path) -> bool {
+        if !is_avatar(path) {
+            return self.open_project(path);
+        }
+        match read_avatar(path) {
+            Ok((asset, bundle)) => {
+                self.activate_avatar(path, asset, bundle);
+                true
+            }
+            Err(err) => {
+                self.status = format!("Could not open {}: {err}", path.display());
+                false
+            }
+        }
+    }
+
+    fn begin_avatar_import(&mut self, source: PathBuf) {
+        let path = source.clone();
+        match thread::Builder::new()
+            .name("avatar-import".into())
+            .spawn(move || read_avatar(&path))
+        {
+            Ok(worker) => {
+                self.status = format!("Opening {}…", file_name(&source));
+                self.session_mut().avatar_import = Some(AvatarImport { source, worker });
+            }
+            Err(err) => self.status = format!("Could not start avatar import: {err}"),
+        }
+    }
+
+    pub fn poll_avatar_import(&mut self) {
+        if !self
+            .session()
+            .avatar_import
+            .as_ref()
+            .is_some_and(|import| import.worker.is_finished())
+        {
+            return;
+        }
+        let Some(import) = self.session_mut().avatar_import.take() else {
+            return;
+        };
+        match import.worker.join() {
+            Ok(Ok((asset, bundle))) => self.activate_avatar(&import.source, asset, bundle),
+            Ok(Err(err)) => {
+                self.status = format!("Could not open {}: {err}", import.source.display())
+            }
+            Err(_) => self.status = "The avatar import stopped unexpectedly".into(),
+        }
+    }
+
+    /// Open a project file, replacing the current document.
+    pub fn open_project(&mut self, path: &Path) -> bool {
+        let notes = match self.load_project_contents(path) {
+            Ok(notes) => notes,
+            Err(err) => {
+                self.status = format!("Could not open {}: {err}", path.display());
+                return false;
+            }
+        };
+        self.finish_open(Some(path.to_owned()), notes);
         self.add_recent(path);
         self.status = format!("Opened {}", file_name(path));
         true
+    }
+
+    fn load_project_contents(&mut self, path: &Path) -> oxy_project::Result<Vec<String>> {
+        let mut project = Project::load(path)?;
+        if let Some((asset, bundle)) = project.embedded_asset()? {
+            self.replace_base(asset, Some(bundle));
+        } else {
+            self.restore_home_base();
+        }
+        let mut notes = project.reconcile(&self.asset);
+        notes.extend(self.apply_project(&project));
+        Ok(notes)
     }
 
     fn apply_project(&mut self, project: &Project) -> Vec<String> {
@@ -624,6 +779,7 @@ impl Editor {
 
     /// Start a new, default character.
     pub fn new_document(&mut self) {
+        self.restore_home_base();
         let fresh = DocState {
             params: self.asset.catalog.defaults(),
             skin: crate::editor::SKIN_TONES[2].1,
@@ -643,11 +799,7 @@ impl Editor {
         if let Some(s) = self.session.as_mut() {
             s.cache = None;
         }
-        let snap = self.snapshot();
-        let s = self.session_mut();
-        s.history.reset(snap.clone());
-        s.saved = snap;
-        s.path = None;
+        self.finish_open(None, Vec::new());
         self.status = "New character".into();
     }
 
@@ -664,6 +816,9 @@ impl Editor {
 
     /// Run `after`, asking about unsaved changes first.
     pub fn request(&mut self, after: After) {
+        if self.session().avatar_import_running() {
+            return;
+        }
         if self.has_unsaved_changes() {
             self.session_mut().confirm = Some(after);
         } else {
@@ -674,6 +829,7 @@ impl Editor {
     pub fn perform(&mut self, after: After) {
         match after {
             After::New => self.new_document(),
+            After::Open(p) if is_avatar(&p) => self.begin_avatar_import(p),
             After::Open(p) => {
                 self.open_project(&p);
             }
@@ -724,18 +880,20 @@ impl Editor {
             return;
         };
         if recover {
-            if let Ok(mut p) = Project::load(&path) {
-                let mut notes = p.reconcile(&self.asset);
-                notes.extend(self.apply_project(&p));
-                let snap = self.snapshot();
-                let s = self.session_mut();
-                s.history.reset(snap);
-                s.notes = notes;
-                // Still unsaved: the saved state stays the empty document.
-                self.status = "Recovered unsaved work from the last session".into();
-                return;
+            match self.load_project_contents(&path) {
+                Ok(notes) => {
+                    let snap = self.snapshot();
+                    let s = self.session_mut();
+                    s.history.reset(snap.clone());
+                    s.autosaved = Some(snap);
+                    s.path = None;
+                    s.notes = notes;
+                    // The saved snapshot still represents the previous clean state.
+                    self.status = "Recovered unsaved work from the last session".into();
+                }
+                Err(err) => self.status = format!("Could not recover the autosave: {err}"),
             }
-            self.status = "The autosave could not be read".into();
+            return;
         }
         let _ = std::fs::remove_file(path);
     }
@@ -844,6 +1002,110 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn an_invalid_native_file_leaves_the_current_character_and_changes_intact() {
+        let dir = tmp("invalid-avatar");
+        let path = dir.join("invalid.CCAVATAR");
+        std::fs::write(&path, b"bad file").unwrap();
+        let mut ed = editor(&dir);
+        ed.set("nose", 0.5);
+        ed.request(After::Open(path.clone()));
+        assert_eq!(
+            ed.session().confirm.as_ref(),
+            Some(&After::Open(path.clone()))
+        );
+        assert!(!ed.session().avatar_import_running());
+        ed.resolve_confirm(Some(false));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while ed.session().avatar_import_running() && std::time::Instant::now() < deadline {
+            ed.poll_avatar_import();
+            thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(!ed.session().avatar_import_running());
+        assert_eq!(ed.asset.meta.name, "tetra");
+        assert_eq!(ed.value("nose"), 0.5);
+        assert!(ed.status.starts_with("Could not open"));
+        assert!(ed.session().recent.is_empty());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn embedded_avatar_restores_body_and_pose_without_its_source() {
+        let dir = tmp("avatar-project");
+        let mut ed = editor(&dir);
+        let mut asset = ed.asset.clone();
+        asset.meta.name = "hero.ccAvatar".into();
+        asset.mesh.base = Mesh::new(vec![Vec3::ZERO, Vec3::X, Vec3::Y], vec![0, 1, 2]).unwrap();
+        asset.catalog = Default::default();
+        asset.mesh.targets.clear();
+        asset.rig = Some(oxy_rig::Rig {
+            name: "Imported".into(),
+            joints: (0..2)
+                .map(|i| oxy_rig::Joint {
+                    name: format!("joint{i}"),
+                    anchor: vec![(i, 1.0)],
+                })
+                .collect(),
+            bones: vec![oxy_rig::Bone {
+                name: "root".into(),
+                parent: None,
+                head: 0,
+                tail: 1,
+                roll_plane: None,
+            }],
+            skin: vec![oxy_rig::Influence::from_pairs(vec![(0, 1.0)]); 3],
+            ..Default::default()
+        });
+
+        let home_path = dir.join("default.oxyc");
+        assert!(ed.save_project(&home_path));
+        let source = dir.join("hero.ccAvatar");
+        std::fs::write(&source, b"original").unwrap();
+        let bundle = EmbeddedBase::encode(&asset).unwrap();
+        ed.activate_avatar(&source, asset, bundle);
+        assert!(ed.has_unsaved_changes());
+        assert!(ed.show_skeleton);
+        ed.set_bone_rotation("root".into(), [0.0, 0.0, 30.0]);
+        assert!(!ed.save_project(&source));
+        assert_eq!(std::fs::read(&source).unwrap(), b"original");
+
+        let saved = dir.join("hero.oxyc");
+        assert!(ed.save_project(&saved));
+        std::fs::remove_file(&source).unwrap();
+        assert!(ed.open_project(&home_path));
+        assert_eq!(ed.asset.mesh.base.vertex_count(), 4);
+        assert!(ed.asset.rig.is_none());
+
+        let mut restarted = editor(&dir);
+        assert!(restarted.open_project(&saved));
+        assert_eq!(restarted.asset.mesh.base.vertex_count(), 3);
+        assert!(restarted
+            .asset
+            .rig
+            .as_ref()
+            .unwrap()
+            .bone_index("root")
+            .is_some());
+        assert_eq!(restarted.pose_offsets["root"], [0.0, 0.0, 30.0]);
+        assert!(!restarted.has_unsaved_changes());
+
+        let autosave = restarted.session().autosave_path();
+        restarted.build_project().save(&autosave).unwrap();
+        let mut recovered = editor(&dir);
+        recovered.resolve_recover(true);
+        assert_eq!(recovered.asset.mesh.base.vertex_count(), 3);
+        assert_eq!(recovered.pose_offsets["root"], [0.0, 0.0, 30.0]);
+        assert!(recovered.has_unsaved_changes());
+        recovered.new_document();
+        assert!(
+            !autosave.exists(),
+            "discard the recovered autosave with its document"
+        );
+        assert_eq!(recovered.asset.mesh.base.vertex_count(), 4);
+        assert!(!recovered.has_unsaved_changes());
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
