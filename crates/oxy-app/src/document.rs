@@ -212,16 +212,7 @@ impl Editor {
             .catalog
             .params
             .iter()
-            .filter_map(|p| {
-                let stem = p.id.strip_prefix(CUSTOM_PREFIX)?;
-                let t = &self.asset.mesh.targets[self.asset.mesh.target_index(&p.id)?];
-                Some(CustomMorph {
-                    id: stem.into(),
-                    label: p.label.clone(),
-                    indices: t.indices.clone(),
-                    deltas: t.deltas.clone(),
-                })
-            })
+            .filter_map(|p| self.asset.custom_morph(p))
             .collect()
     }
 
@@ -908,6 +899,51 @@ mod tests {
     }
 
     #[test]
+    fn captured_shape_is_reusable_and_embedded_when_applied() {
+        let dir = tmp("capture");
+        let mut ed = editor(&dir);
+        assert!(ed.capture_shape("Neutral").is_err());
+        assert!(!ed.bridge.morph_dir.exists());
+        ed.set("nose", 0.6);
+        ed.set_pose(1);
+        ed.set_expression(oxy_io::expression::Expression::parse("smile").unwrap());
+        ed.commit_history();
+
+        let original = ed.asset.evaluate_full(&ed.params);
+        ed.capture_shape("Test shape").unwrap();
+        ed.commit_history_labelled("Capture shape");
+        assert_eq!(ed.session().history.undo_label(), Some("Capture shape"));
+        let id = "custom/test-shape";
+        assert_eq!(ed.value(id), 0.0);
+        assert_eq!(ed.value("nose"), 0.6);
+        assert_eq!(ed.pose, 1);
+        assert!(!ed.expression.is_neutral());
+        assert_eq!(ed.asset.evaluate_full(&ed.params).body, original.body);
+
+        ed.undo();
+        assert!(ed.asset.catalog.param(id).is_none());
+        ed.capture_shape("Test shape").unwrap();
+        assert_eq!(ed.selected.1, "Captured");
+        assert!(ed.asset.catalog.param("custom/test-shape-2").is_some());
+
+        let mut another = editor(&dir);
+        another.load_custom_morphs();
+        another.set(id, 1.0);
+        let recalled = another.asset.evaluate_full(&another.params);
+        assert_eq!(recalled.body, original.body);
+
+        let path = dir.join("captured.oxyc");
+        assert!(another.save_project(&path));
+        std::fs::remove_dir_all(&ed.bridge.morph_dir).unwrap();
+        let mut fresh = editor(&dir);
+        assert!(fresh.open_project(&path));
+        assert_eq!(fresh.value(id), 1.0);
+        assert_eq!(fresh.asset.catalog.param(id).unwrap().group[1], "Captured");
+        assert_eq!(fresh.asset.evaluate_full(&fresh.params).body, original.body);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn save_new_open_round_trip() {
         let dir = tmp("save");
         let mut ed = editor(&dir);
@@ -917,6 +953,7 @@ mod tests {
             label: "Brow".into(),
             indices: vec![1],
             deltas: vec![Vec3::Y * 0.1],
+            captured: None,
         });
         ed.set("custom/brow", 1.0);
         ed.accessories.push(AccessoryItem::new(

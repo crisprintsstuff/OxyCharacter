@@ -44,9 +44,11 @@ pub fn ui_system(
     );
     let ed = &mut *editor;
     let previous_hover = ed.hovered.take();
-    commands::shortcut(&ctx, &mut state);
-    if state.commands.is_none() {
-        ui::shortcuts(&ctx, ed);
+    if state.capture.is_none() {
+        commands::shortcut(&ctx, &mut state);
+        if state.commands.is_none() {
+            ui::shortcuts(&ctx, ed);
+        }
     }
     let dirty = ed.has_unsaved_changes();
 
@@ -70,10 +72,12 @@ pub fn ui_system(
     crate::plugins::window(&ctx, &mut state.plugins);
     ui::service_dialogs(&ctx, ed, &mut state);
     commands::show(&ctx, ed, &mut state, &mut orbit, height.0);
+    ui::capture_dialog(&ctx, ed, &mut state);
     help_window(&ctx, &mut state.help_open);
     about_window(&ctx, ed, &mut state.about_open);
 
-    state.pointer_busy = state.commands.is_some() || ctx.egui_is_using_pointer();
+    state.pointer_busy =
+        state.commands.is_some() || state.capture.is_some() || ctx.egui_is_using_pointer();
     if ed.hovered.is_none() {
         ed.hovered = ed.pinned_hover.clone();
     }
@@ -426,7 +430,7 @@ fn tool_options(
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 match state.right_mode {
-                    RightMode::Morph => morph_tools(ui, ed, state.quick_morph.as_deref()),
+                    RightMode::Morph => morph_tools(ui, ed, state),
                     RightMode::Material => material_tools(ui, ed),
                     RightMode::Pose => pose_tools(ui, ed, orbit, height),
                     RightMode::Face => face_tools(ui, ed, orbit, height),
@@ -437,7 +441,8 @@ fn tool_options(
         });
 }
 
-fn morph_tools(ui: &mut egui::Ui, ed: &mut Editor, focus: Option<&str>) {
+fn morph_tools(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
+    let focus = state.quick_morph.as_deref();
     theme::search_field(ui, &mut ed.search, "Search morphs…", 174.0);
     ui.separator();
     if theme::chip(ui, "Mirror X", ed.symmetry, true).clicked() {
@@ -468,6 +473,13 @@ fn morph_tools(ui: &mut egui::Ui, ed: &mut Editor, focus: Option<&str>) {
     if ui.button("Reset group").clicked() {
         let (t, s) = ed.selected.clone();
         ed.reset_group(&t, &s);
+    }
+    if ui
+        .button("Capture shape…")
+        .on_hover_text("Save the current shape to your morph library")
+        .clicked()
+    {
+        state.capture = Some(ui::CaptureDialog::default());
     }
 }
 

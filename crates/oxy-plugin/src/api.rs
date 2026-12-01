@@ -487,6 +487,7 @@ pub fn dispatch(host: &mut dyn Host, method: &str, p: &Value) -> Result<Value, R
                 label,
                 indices,
                 deltas,
+                captured: None,
             });
             let value = p.get("value").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
             host.set_param(&param, value.clamp(0.0, 1.0));

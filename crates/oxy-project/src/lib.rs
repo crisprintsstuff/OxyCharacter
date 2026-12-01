@@ -53,17 +53,10 @@ pub struct BaseRef {
 
 impl BaseRef {
     pub fn of(asset: &CharacterAsset) -> Self {
-        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-        for &i in &asset.mesh.base.indices {
-            for b in i.to_le_bytes() {
-                h ^= b as u64;
-                h = h.wrapping_mul(0x0100_0000_01b3);
-            }
-        }
         Self {
             name: asset.meta.name.clone(),
             vertices: asset.mesh.base.vertex_count(),
-            topology: format!("{h:016x}"),
+            topology: asset.topology_fingerprint(),
         }
     }
 }
@@ -204,33 +197,30 @@ impl Project {
     pub fn reconcile(&mut self, asset: &CharacterAsset) -> Vec<String> {
         let mut warnings = Vec::new();
         let here = BaseRef::of(asset);
-        let custom_ids: Vec<String> = self
-            .custom_morphs
-            .iter()
-            .map(|m| format!("{}{}", oxy_io::oxybrush::CUSTOM_PREFIX, m.id))
-            .collect();
         if here.topology != self.base.topology || here.vertices != self.base.vertices {
             if !self.custom_morphs.is_empty() {
                 warnings.push(format!(
-                    "{} sculpted morph(s) were made for a different base mesh ({}) and were not loaded.",
+                    "{} custom morph(s) were made for a different base mesh ({}) and were not loaded.",
                     self.custom_morphs.len(),
                     self.base.name
                 ));
                 self.custom_morphs.clear();
             }
         } else {
-            let n = here.vertices;
             let before = self.custom_morphs.len();
-            self.custom_morphs.retain(|m| {
-                m.indices.len() == m.deltas.len() && m.indices.iter().all(|&i| (i as usize) < n)
-            });
+            self.custom_morphs.retain(|m| asset.accepts_custom_morph(m));
             if self.custom_morphs.len() != before {
                 warnings.push(format!(
-                    "{} damaged sculpted morph(s) were skipped.",
+                    "{} damaged custom morph(s) were skipped.",
                     before - self.custom_morphs.len()
                 ));
             }
         }
+        let custom_ids: Vec<String> = self
+            .custom_morphs
+            .iter()
+            .map(|m| format!("{}{}", oxy_io::oxybrush::CUSTOM_PREFIX, m.id))
+            .collect();
         let unknown: Vec<String> = self
             .params
             .keys()
@@ -377,6 +367,7 @@ mod tests {
             label: "Brow".into(),
             indices: vec![2],
             deltas: vec![Vec3::Z * 0.01],
+            captured: None,
         });
         pr.params.insert("custom/brow".into(), 1.0);
         pr.material.skin.freckles = 0.4;

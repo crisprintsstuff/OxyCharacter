@@ -28,6 +28,7 @@ enum Action {
     Undo,
     Redo,
     SendToOxyBrush,
+    CaptureShape,
     FrameBody,
     FrameHead,
     Skeleton,
@@ -46,6 +47,7 @@ const COMMANDS: &[(&str, Action)] = &[
     ("Undo", Action::Undo),
     ("Redo", Action::Redo),
     ("Send to OxyBrush", Action::SendToOxyBrush),
+    ("Capture shape as morph…", Action::CaptureShape),
     (
         "Import OxyBrush file (.oxb)…",
         Action::Dialog(PathDialog::ImportOxb),
@@ -83,6 +85,7 @@ impl Action {
             Self::Undo => ed.undo(),
             Self::Redo => ed.redo(),
             Self::SendToOxyBrush => ed.send_to_oxybrush(),
+            Self::CaptureShape => state.capture = Some(ui::CaptureDialog::default()),
             Self::FrameBody => *orbit = Orbit::full_body(height),
             Self::FrameHead => *orbit = Orbit::head(height),
             Self::Skeleton => ed.show_skeleton = !ed.show_skeleton,

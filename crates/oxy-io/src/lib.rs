@@ -110,18 +110,114 @@ impl CharacterAsset {
         }
     }
 
-    /// Add (or replace) a sculpted morph as a 0..1 slider under Custom › Sculpted.
-    /// Returns its param id. Joint locators are moved along with the body so
-    /// the skeleton follows the sculpt.
+    /// FNV-1a fingerprint of the triangle indices, shared with project files.
+    pub fn topology_fingerprint(&self) -> String {
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for index in &self.mesh.base.indices {
+            for byte in index.to_le_bytes() {
+                hash ^= u64::from(byte);
+                hash = hash.wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        format!("{hash:016x}")
+    }
+
+    /// Capture the unposed shape and refitted joint locators relative to the
+    /// default catalog, which can itself activate morph targets.
+    pub fn capture_shape(
+        &self,
+        params: &oxy_morph::Params,
+        id: String,
+        label: String,
+    ) -> Result<oxybrush::CustomMorph> {
+        let (reference, _) =
+            oxy_morph::resolve(&self.mesh, &self.catalog.evaluate(&self.catalog.defaults()));
+        let (source, _) = oxy_morph::resolve(&self.mesh, &self.catalog.evaluate(params));
+        let diff = |base: Vec<glam::Vec3>, shape: Vec<glam::Vec3>| {
+            if base.iter().chain(&shape).any(|p| !p.is_finite()) {
+                return Err(IoError::Invalid(
+                    "shape contains non-finite positions".into(),
+                ));
+            }
+            Ok(oxy_mesh::MorphTarget::from_diff("", &base, &shape, 0.0))
+        };
+        let body = diff(self.mesh.evaluate(&reference), self.mesh.evaluate(&source))?;
+        let aux = diff(
+            self.mesh.evaluate_aux(&reference),
+            self.mesh.evaluate_aux(&source),
+        )?;
+        if body.indices.is_empty() && aux.indices.is_empty() {
+            return Err(IoError::Invalid(
+                "adjust a morph before capturing the shape".into(),
+            ));
+        }
+        Ok(oxybrush::CustomMorph {
+            id,
+            label,
+            indices: body.indices,
+            deltas: body.deltas,
+            captured: Some(oxybrush::CapturedShape {
+                topology: self.topology_fingerprint(),
+                aux_indices: aux.indices,
+                aux_deltas: aux.deltas,
+            }),
+        })
+    }
+
+    /// Reconstruct a custom slider for a project snapshot or export.
+    pub fn custom_morph(&self, param: &oxy_morph::ParamDef) -> Option<oxybrush::CustomMorph> {
+        let id = param.id.strip_prefix(oxybrush::CUSTOM_PREFIX)?;
+        let target = &self.mesh.targets[self.mesh.target_index(&param.id)?];
+        let captured = (param.group.get(1).map(String::as_str) == Some(oxybrush::CAPTURED_GROUP))
+            .then(|| oxybrush::CapturedShape {
+                topology: self.topology_fingerprint(),
+                aux_indices: target.aux_indices.clone(),
+                aux_deltas: target.aux_deltas.clone(),
+            });
+        Some(oxybrush::CustomMorph {
+            id: id.into(),
+            label: param.label.clone(),
+            indices: target.indices.clone(),
+            deltas: target.deltas.clone(),
+            captured,
+        })
+    }
+
+    pub fn accepts_custom_morph(&self, morph: &oxybrush::CustomMorph) -> bool {
+        let fits = |indices: &[u32], deltas: &[glam::Vec3], count| {
+            indices.len() == deltas.len()
+                && indices.iter().all(|&i| (i as usize) < count)
+                && deltas.iter().all(|d| d.is_finite())
+        };
+        fits(&morph.indices, &morph.deltas, self.mesh.base.vertex_count())
+            && morph.captured.as_ref().is_none_or(|captured| {
+                captured.topology == self.topology_fingerprint()
+                    && fits(
+                        &captured.aux_indices,
+                        &captured.aux_deltas,
+                        self.mesh.aux.len(),
+                    )
+            })
+    }
+
+    /// Add (or replace) a validated custom morph as a 0..1 slider.
+    /// Returns its parameter id.
     pub fn add_custom_morph(&mut self, m: &oxybrush::CustomMorph) -> String {
         let id = format!("{}{}", oxybrush::CUSTOM_PREFIX, m.id);
         self.remove_param(&id);
         let mut target =
             oxy_mesh::MorphTarget::new(id.clone(), m.indices.clone(), m.deltas.clone());
-        if let Some(rig) = &self.rig {
-            (target.aux_indices, target.aux_deltas) =
-                rig.derive_aux_deltas(self.mesh.base.vertex_count(), &m.indices, &m.deltas);
-        }
+        let group = if let Some(captured) = &m.captured {
+            target.aux_indices.clone_from(&captured.aux_indices);
+            target.aux_deltas.clone_from(&captured.aux_deltas);
+            oxybrush::CAPTURED_GROUP
+        } else {
+            if let Some(rig) = &self.rig {
+                (target.aux_indices, target.aux_deltas) =
+                    rig.derive_aux_deltas(self.mesh.base.vertex_count(), &m.indices, &m.deltas);
+            }
+            "Sculpted"
+        };
         self.mesh.targets.push(target);
         self.catalog.sliders.push(oxy_morph::Slider::Unipolar {
             id: id.clone(),
@@ -130,7 +226,7 @@ impl CharacterAsset {
         self.catalog.params.push(oxy_morph::ParamDef {
             id: id.clone(),
             label: m.label.clone(),
-            group: vec!["Custom".into(), "Sculpted".into()],
+            group: vec!["Custom".into(), group.into()],
             min: 0.0,
             max: 1.0,
             default: 0.0,

@@ -79,6 +79,50 @@ fn imports_makehuman_data_if_available() {
 }
 
 #[test]
+fn capture_reproduces_makehuman_shape_and_rig_if_available() {
+    let Some(dir) = std::env::var_os("OXY_MAKEHUMAN_DATA") else {
+        eprintln!("OXY_MAKEHUMAN_DATA not set; skipping");
+        return;
+    };
+    let mut asset = oxy_io::makehuman::import(dir.as_ref()).unwrap();
+    let sculpt = asset.add_custom_morph(&oxy_io::oxybrush::CustomMorph {
+        id: "sculpt".into(),
+        label: "Sculpt".into(),
+        indices: vec![0],
+        deltas: vec![Vec3::Y * 0.02],
+        captured: None,
+    });
+    let mut params = asset.catalog.defaults();
+    let defaults = asset.evaluate_full(&params);
+    params.insert("height".into(), -0.7);
+    params.insert("muscle".into(), 0.8);
+    params.insert(sculpt.clone(), 0.4);
+    let source = asset.evaluate_full(&params);
+    assert_ne!(defaults.body, source.body);
+    assert_ne!(defaults.joints, source.joints);
+    let capture = asset
+        .capture_shape(&params, "mix".into(), "Mix".into())
+        .unwrap();
+    assert!(!capture.captured.as_ref().unwrap().aux_indices.is_empty());
+    asset.remove_param(&sculpt);
+    let id = asset.add_custom_morph(&capture);
+    let mut replay = asset.catalog.defaults();
+    assert_eq!(asset.evaluate_full(&replay).body, defaults.body);
+    replay.insert(id, 1.0);
+    let replay = asset.evaluate_full(&replay);
+    for (actual, expected) in [
+        (&replay.body, &source.body),
+        (&replay.aux, &source.aux),
+        (&replay.joints, &source.joints),
+    ] {
+        assert_eq!(actual.len(), expected.len());
+        for (a, b) in actual.iter().zip(expected) {
+            assert!((a - b).length() < 1e-6, "{a} vs {b}");
+        }
+    }
+}
+
+#[test]
 fn multi_mesh_glb_with_colors_parses() {
     let p = [Vec3::ZERO, Vec3::X, Vec3::Y];
     let n = [Vec3::Z; 3];
