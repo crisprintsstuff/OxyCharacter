@@ -4,6 +4,7 @@
 //! oxy import-makehuman <makehuman/data dir> <out.oxyb>
 //! oxy info <bundle.oxyb>
 //! oxy inspect-cc <native file>
+//! oxy extract-cc-sculpt <avatar.ccAvatar> <sculpt.oxyb>
 //! oxy export <bundle.oxyb> <out.glb> [--tpose] [--no-skeleton] [--blendshapes] [--no-textures] [--no-eyes] [--expression smile,mouth-open:0.4] [--no-expressions] [--texture-size N] [--morphs DIR] [--wear tee,pants,hair] [--wardrobe DIR] [--accessory FILE.obj] [param=value ...]
 //! oxy wardrobe <bundle.oxyb>
 //! oxy expressions <bundle.oxyb>
@@ -125,6 +126,11 @@ fn run(args: &[String]) -> Result<(), String> {
                 }
             }
         }
+        ["extract-cc-sculpt", path, out] => {
+            let (vertices, triangles) = oxy_io::cc_native::extract_sculpt_bundle(Path::new(path), Path::new(out))
+                .map_err(|e| e.to_string())?;
+            println!("wrote {out}: {vertices} vertices, {triangles} triangles from the embedded sculpt");
+        }
         ["inspect-cc", path] => {
             let probe = oxy_io::cc_native::inspect(Path::new(path)).map_err(|e| e.to_string())?;
             println!("{}", serde_json::to_string_pretty(&probe).map_err(|e| e.to_string())?);
@@ -215,7 +221,7 @@ fn run(args: &[String]) -> Result<(), String> {
             );
         }
         _ => {
-            return Err("usage: oxy import-makehuman <data dir> <out.oxyb> | info <bundle> | wardrobe <bundle> | expressions <bundle> | export <bundle> <out.glb> [--tpose] [--no-skeleton] [--blendshapes] [--no-textures] [--no-eyes] [--expression smile,mouth-open:0.4] [--no-expressions] [--texture-size N] [--morphs DIR] [--wear tee,pants:0.8,hair] [--wardrobe DIR] [--accessory FILE.obj] [param=value ...] | inspect-cc <native file> | plugin <bundle> <script.py or folder> [--cc-python] [--open project.oxyc] [--morphs DIR] [-- args ...] | send-oxybrush <bundle> <out.oxb> [param=value ...] | import-oxybrush <bundle> <in.oxb> [--save-morphs DIR]".into())
+            return Err("usage: oxy import-makehuman <data dir> <out.oxyb> | info <bundle> | wardrobe <bundle> | expressions <bundle> | export <bundle> <out.glb> [--tpose] [--no-skeleton] [--blendshapes] [--no-textures] [--no-eyes] [--expression smile,mouth-open:0.4] [--no-expressions] [--texture-size N] [--morphs DIR] [--wear tee,pants:0.8,hair] [--wardrobe DIR] [--accessory FILE.obj] [param=value ...] | inspect-cc <native file> | extract-cc-sculpt <avatar.ccAvatar> <sculpt.oxyb> | plugin <bundle> <script.py or folder> [--cc-python] [--open project.oxyc] [--morphs DIR] [-- args ...] | send-oxybrush <bundle> <out.oxb> [param=value ...] | import-oxybrush <bundle> <in.oxb> [--save-morphs DIR]".into())
         }
     }
     Ok(())

@@ -97,7 +97,8 @@ portable to another renderer later.
 
 The optional Character Creator Python adapter uses the existing plugin host
 for supported calls. Native file investigation starts with a bounded header
-probe and matched authoring and export fixtures. See
+probe and matched authoring and export fixtures. One validated local sculpt
+cache can be recovered as a static bundle. See
 [ADR 0015](adr/0015-character-creator-python-adapter.md) and
 [the interoperability spec](specs/cc-interop.md).
 

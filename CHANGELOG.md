@@ -7,6 +7,8 @@ development branch. Publishing a version is a git tag; see
 ## [Unreleased]
 
 ### Added
+- Extract a supported embedded sculpt from a native avatar into a static
+  mesh bundle with `oxy extract-cc-sculpt`.
 - **Save pose…** creates reusable named poses from the current starting pose
   and joint rotations. Apply them from **Poses → Saved** in one undo step.
 - Run compatible Character Creator Python scripts and unpacked plugin

@@ -186,7 +186,9 @@ API: plugins made for other character creators don't run unchanged, but
 Use **Plugins → Run Character Creator Python…** for scripts that query the
 active avatar or its skeleton through the compatibility adapter. For native
 document research, `oxy inspect-cc` reports the header of a `.ccAvatar` or
-`.ccProject`. See [interoperability](docs/specs/cc-interop.md).
+`.ccProject`. An experimental reader extracts the supported embedded sculpt cache with
+`oxy extract-cc-sculpt avatar.ccAvatar sculpt.oxyb`. Open it with
+`oxycharacter --bundle sculpt.oxyb`. See [interoperability](docs/specs/cc-interop.md).
 
 
 ## Projects, undo and autosave
