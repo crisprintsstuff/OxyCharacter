@@ -105,6 +105,10 @@ body with its rig and embeds the base in saved projects. See
 [ADR 0015](adr/0015-character-creator-python-adapter.md) and
 [the interoperability spec](specs/cc-interop.md).
 
+The Pose picker searches imported joints by their readable labels and
+original names. Pose mirroring uses explicit left and right counterparts
+on each supported rig. See [ADR 0020](adr/0020-pose-bone-picker.md).
+
 ## 3. Core algorithms (our own designs)
 
 ### 3.1 Sparse morph blending (`oxy-mesh`)

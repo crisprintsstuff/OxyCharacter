@@ -801,4 +801,14 @@ fn native_body_skin_poses_when_the_private_fixture_is_available() {
         })
         .count();
     assert!(left_arm_moved > 250, "{left_arm_moved} arm vertices moved");
+
+    let mirrored = oxy_rig::pose::mirror(rig, &bind, &rotations);
+    let mirrored_pose = rig.pose_matrices(&bind, &mirrored);
+    let mirrored_displacement = |name| {
+        let i = rig.bone_index(name).unwrap();
+        bind[i].w_axis.distance(mirrored_pose[i].w_axis)
+    };
+    assert!(mirrored_displacement("CC_Base_R_Hand") > 0.10);
+    assert!(mirrored_displacement("CC_Base_L_Hand") < 1e-5);
+    assert!(mirrored_displacement("CC_Base_Head") < 1e-5);
 }
