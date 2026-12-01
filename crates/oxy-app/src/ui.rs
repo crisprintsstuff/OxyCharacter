@@ -29,6 +29,9 @@ pub struct UiState {
     /// Window menu hides the shelf. Rail buttons for presets, skin and
     /// accessories show it again. Default (false) keeps the shelf open.
     pub shelf_collapsed: bool,
+    pub inspector_collapsed: bool,
+    /// Most recently pointed-at morph, shown on demand in the toolbar.
+    pub quick_morph: Option<String>,
     pub material_section: MaterialSection,
     pub help_open: bool,
     pub about_open: bool,
@@ -72,7 +75,7 @@ impl RightMode {
     }
 }
 
-#[derive(Default, PartialEq, Clone, Copy)]
+#[derive(Default, PartialEq, Eq, Hash, Clone, Copy, Debug)]
 pub enum LeftTab {
     #[default]
     Presets,
@@ -528,7 +531,7 @@ pub(crate) fn morph_sliders(ui: &mut egui::Ui, ed: &mut Editor) {
     }
 }
 
-/// One morph on the tool-options bar (the parameter under the pointer).
+/// Quick adjustment for the most recently pointed-at morph.
 pub(crate) fn compact_param(ui: &mut egui::Ui, ed: &mut Editor, id: &str) {
     let Some(p) = ed.asset.catalog.param(id).cloned() else {
         return;

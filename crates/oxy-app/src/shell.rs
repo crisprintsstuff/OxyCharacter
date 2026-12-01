@@ -45,25 +45,22 @@ pub fn ui_system(
     let ed = &mut *editor;
     let previous_hover = ed.hovered.take();
     commands::shortcut(&ctx, &mut state);
-    ui::shortcuts(&ctx, ed);
+    if state.commands.is_none() {
+        ui::shortcuts(&ctx, ed);
+    }
     let dirty = ed.has_unsaved_changes();
 
     top_bar(&mut root, ed, &mut state, &mut orbit, height.0, dirty);
     workspace_bar(&mut root, ed, &mut state);
-    tool_options(
-        &mut root,
-        ed,
-        &mut state,
-        &mut orbit,
-        height.0,
-        previous_hover.as_deref(),
-    );
+    tool_options(&mut root, ed, &mut state, &mut orbit, height.0);
     status_bar(&mut root, ed, &state, height.0, &time);
     if !state.shelf_collapsed {
         shelf(&mut root, ed, &mut state);
     }
     rail(&mut root, ed, &mut state, &mut orbit, height.0);
-    right_stack(&mut root, ed, &mut state);
+    if !state.inspector_collapsed {
+        right_stack(&mut root, ed, &mut state);
+    }
     let viewport = viewport(&mut root, &orbit);
     rect_res.min = bevy::math::Vec2::new(viewport.min.x, viewport.min.y);
     rect_res.max = bevy::math::Vec2::new(viewport.max.x, viewport.max.y);
@@ -76,9 +73,16 @@ pub fn ui_system(
     help_window(&ctx, &mut state.help_open);
     about_window(&ctx, ed, &mut state.about_open);
 
-    state.pointer_busy = ctx.egui_is_using_pointer();
+    state.pointer_busy = state.commands.is_some() || ctx.egui_is_using_pointer();
     if ed.hovered.is_none() {
         ed.hovered = ed.pinned_hover.clone();
+    }
+    if let Some(id) = ed
+        .hovered
+        .as_ref()
+        .filter(|id| state.quick_morph.as_ref() != Some(*id) && !egui::Popup::is_any_open(&ctx))
+    {
+        state.quick_morph = Some(id.clone());
     }
     if ed.hovered != previous_hover {
         ed.highlight_dirty = true;
@@ -142,7 +146,7 @@ fn workspace_bar(root: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
         .show(root, |ui| {
             let (full, _) = ui
                 .allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::empty());
-            let (left, right) = split_bar(full, full.right() - 195.0);
+            let (left, right) = split_bar(full, full.right() - 242.0);
             let mut workspace = row_ui(ui, left, egui::Layout::left_to_right(egui::Align::Center));
             mode_switch(&mut workspace, state);
             let mut tools = row_ui(ui, right, egui::Layout::right_to_left(egui::Align::Center));
@@ -169,6 +173,12 @@ fn brand(ui: &mut egui::Ui, dirty: bool) {
 }
 
 fn trailing_tools(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
+    if theme::chip(ui, "Inspector", !state.inspector_collapsed, true)
+        .on_hover_text("Show or hide the workspace inspector")
+        .clicked()
+    {
+        state.inspector_collapsed = !state.inspector_collapsed;
+    }
     if theme::chip(ui, "Shelf", !state.shelf_collapsed, true)
         .on_hover_text("Show or hide the character shelf")
         .clicked()
@@ -336,6 +346,10 @@ fn window_menu(ui: &mut egui::Ui, state: &mut UiState) {
         if ui.checkbox(&mut shown, "Shelf").changed() {
             state.shelf_collapsed = !shown;
         }
+        let mut shown = !state.inspector_collapsed;
+        if ui.checkbox(&mut shown, "Inspector").changed() {
+            state.inspector_collapsed = !shown;
+        }
     });
 }
 
@@ -404,7 +418,6 @@ fn tool_options(
     state: &mut UiState,
     orbit: &mut Orbit,
     height: f32,
-    focus: Option<&str>,
 ) {
     egui::Panel::top("tools")
         .show_separator_line(false)
@@ -413,7 +426,7 @@ fn tool_options(
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 match state.right_mode {
-                    RightMode::Morph => morph_tools(ui, ed, focus),
+                    RightMode::Morph => morph_tools(ui, ed, state.quick_morph.as_deref()),
                     RightMode::Material => material_tools(ui, ed),
                     RightMode::Pose => pose_tools(ui, ed, orbit, height),
                     RightMode::Face => face_tools(ui, ed, orbit, height),
@@ -435,15 +448,22 @@ fn morph_tools(ui: &mut egui::Ui, ed: &mut Editor, focus: Option<&str>) {
         ed.modified_only = !ed.modified_only;
     }
     ui.separator();
-    ui.label(
-        RichText::new(format!("{}  ·  {}", ed.selected.0, ed.selected.1))
-            .size(12.0)
-            .color(TEXT),
+    ui.add_enabled_ui(
+        focus.is_some_and(|id| ed.asset.catalog.param(id).is_some()),
+        |ui| {
+            let (button, _) = egui::containers::menu::MenuButton::new("Quick adjust")
+                .config(
+                    egui::containers::menu::MenuConfig::default()
+                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside),
+                )
+                .ui(ui, |ui| {
+                    if let Some(id) = focus {
+                        ui.horizontal(|ui| ui::compact_param(ui, ed, id));
+                    }
+                });
+            button.on_hover_text("Adjust the last morph you pointed at");
+        },
     );
-    if let Some(id) = focus {
-        ui.separator();
-        ui::compact_param(ui, ed, id);
-    }
     ui.separator();
     if ui.button("Reset group").clicked() {
         let (t, s) = ed.selected.clone();
@@ -602,7 +622,8 @@ fn status_bar(root: &mut egui::Ui, ed: &Editor, state: &UiState, height: f32, ti
                     [msg_w, 16.0],
                     egui::Label::new(RichText::new(&ed.status).size(11.0).color(TEXT_DIM))
                         .truncate(),
-                );
+                )
+                .on_hover_text(&ed.status);
                 theme::status_dot(ui, linked);
                 ui.label(
                     RichText::new(if linked { "Connected" } else { "Idle" })
@@ -628,10 +649,12 @@ fn compact_count(n: usize) -> String {
 }
 
 fn shelf(root: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
+    let viewport_room = root.available_height();
+    let max_height = (viewport_room * 0.46).clamp(0.0, 320.0);
     egui::Panel::bottom("shelf")
         .resizable(true)
-        .default_size(theme::SHELF_HEIGHT)
-        .size_range(150.0..=320.0)
+        .default_size(theme::SHELF_HEIGHT.min(max_height))
+        .size_range(150.0_f32.min(max_height)..=max_height)
         .show_separator_line(false)
         .frame(
             egui::Frame::NONE
@@ -670,15 +693,20 @@ fn shelf(root: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
                 }
             });
             ui.add_space(4.0);
-            ui::draw_shelf(
-                ui,
-                ed,
-                state.left_tab,
-                &mut state.preset_filter,
-                &mut state.package_path,
-                &mut state.wardrobe_focus,
-                &mut state.accessory_focus,
-            );
+            egui::ScrollArea::vertical()
+                .id_salt(("shelf-body", state.left_tab))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui::draw_shelf(
+                        ui,
+                        ed,
+                        state.left_tab,
+                        &mut state.preset_filter,
+                        &mut state.package_path,
+                        &mut state.wardrobe_focus,
+                        &mut state.accessory_focus,
+                    );
+                });
         });
 }
 
@@ -693,101 +721,123 @@ fn rail(root: &mut egui::Ui, ed: &mut Editor, state: &mut UiState, orbit: &mut O
                 .inner_margin(Margin::symmetric(0, 8)),
         )
         .show(root, |ui| {
-            ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.y = 4.0;
-                if theme::icon_button(
-                    ui,
-                    Icon::Preset,
-                    "Body presets",
-                    state.left_tab == LeftTab::Presets,
-                    true,
-                )
-                .clicked()
-                {
-                    state.left_tab = LeftTab::Presets;
-                    state.shelf_collapsed = false;
-                }
-                if theme::icon_button(
-                    ui,
-                    Icon::Skin,
-                    "Skin tones",
-                    state.left_tab == LeftTab::Skin,
-                    true,
-                )
-                .clicked()
-                {
-                    state.left_tab = LeftTab::Skin;
-                    state.shelf_collapsed = false;
-                }
-                let worn = ed.worn.iter().filter(|w| w.settings.visible).count();
-                let wardrobe_tip = if worn == 0 {
-                    "Wardrobe".to_string()
-                } else {
-                    format!("Wardrobe ({worn})")
-                };
-                if theme::icon_button(
-                    ui,
-                    Icon::Wardrobe,
-                    wardrobe_tip,
-                    state.left_tab == LeftTab::Wardrobe,
-                    true,
-                )
-                .clicked()
-                {
-                    state.left_tab = LeftTab::Wardrobe;
-                    state.shelf_collapsed = false;
-                }
-                let tip = if ed.accessories.is_empty() {
-                    "Accessories".to_string()
-                } else {
-                    format!("Accessories ({})", ed.accessories.len())
-                };
-                if theme::icon_button(
-                    ui,
-                    Icon::Accessory,
-                    tip,
-                    state.left_tab == LeftTab::Accessories,
-                    true,
-                )
-                .clicked()
-                {
-                    state.left_tab = LeftTab::Accessories;
-                    state.shelf_collapsed = false;
-                }
-                ui.separator();
-                if theme::icon_button(ui, Icon::Frame, "Frame the full body", false, true).clicked()
-                {
-                    *orbit = Orbit::full_body(height);
-                }
-                if theme::icon_button(ui, Icon::Head, "Frame the head", false, true).clicked() {
-                    *orbit = Orbit::head(height);
-                }
-                if theme::icon_button(
-                    ui,
-                    Icon::Bone,
-                    "Show skeleton",
-                    ed.show_skeleton,
-                    ed.asset.rig.is_some(),
-                )
-                .clicked()
-                {
-                    ed.show_skeleton = !ed.show_skeleton;
-                }
-                if theme::icon_button(ui, Icon::Symmetry, "Symmetric editing", ed.symmetry, true)
-                    .clicked()
-                {
-                    ed.symmetry = !ed.symmetry;
-                }
-                ui.separator();
-                if theme::icon_button(ui, Icon::Reset, "Reset all morphs", false, true).clicked() {
-                    ed.reset_all();
-                }
-                if theme::icon_button(ui, Icon::Random, "Randomize the character", false, true)
-                    .clicked()
-                {
-                    ed.randomize();
-                }
-            });
+            egui::ScrollArea::vertical()
+                .id_salt("rail-tools")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.y = 4.0;
+                        if theme::icon_button(
+                            ui,
+                            Icon::Preset,
+                            "Body presets",
+                            state.left_tab == LeftTab::Presets,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            state.left_tab = LeftTab::Presets;
+                            state.shelf_collapsed = false;
+                        }
+                        if theme::icon_button(
+                            ui,
+                            Icon::Skin,
+                            "Skin tones",
+                            state.left_tab == LeftTab::Skin,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            state.left_tab = LeftTab::Skin;
+                            state.shelf_collapsed = false;
+                        }
+                        let worn = ed.worn.iter().filter(|w| w.settings.visible).count();
+                        let wardrobe_tip = if worn == 0 {
+                            "Wardrobe".to_string()
+                        } else {
+                            format!("Wardrobe ({worn})")
+                        };
+                        if theme::icon_button(
+                            ui,
+                            Icon::Wardrobe,
+                            wardrobe_tip,
+                            state.left_tab == LeftTab::Wardrobe,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            state.left_tab = LeftTab::Wardrobe;
+                            state.shelf_collapsed = false;
+                        }
+                        let tip = if ed.accessories.is_empty() {
+                            "Accessories".to_string()
+                        } else {
+                            format!("Accessories ({})", ed.accessories.len())
+                        };
+                        if theme::icon_button(
+                            ui,
+                            Icon::Accessory,
+                            tip,
+                            state.left_tab == LeftTab::Accessories,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            state.left_tab = LeftTab::Accessories;
+                            state.shelf_collapsed = false;
+                        }
+                        ui.separator();
+                        if theme::icon_button(ui, Icon::Frame, "Frame the full body", false, true)
+                            .clicked()
+                        {
+                            *orbit = Orbit::full_body(height);
+                        }
+                        if theme::icon_button(ui, Icon::Head, "Frame the head", false, true)
+                            .clicked()
+                        {
+                            *orbit = Orbit::head(height);
+                        }
+                        if theme::icon_button(
+                            ui,
+                            Icon::Bone,
+                            "Show skeleton",
+                            ed.show_skeleton,
+                            ed.asset.rig.is_some(),
+                        )
+                        .clicked()
+                        {
+                            ed.show_skeleton = !ed.show_skeleton;
+                        }
+                        if theme::icon_button(
+                            ui,
+                            Icon::Symmetry,
+                            "Symmetric editing",
+                            ed.symmetry,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            ed.symmetry = !ed.symmetry;
+                        }
+                        ui.separator();
+                        if theme::icon_button(ui, Icon::Reset, "Reset all morphs", false, true)
+                            .clicked()
+                        {
+                            ed.reset_all();
+                        }
+                        if theme::icon_button(
+                            ui,
+                            Icon::Random,
+                            "Randomize the character",
+                            false,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            ed.randomize();
+                        }
+                    });
+                });
             let rect = ui.max_rect();
             ui.painter().line_segment(
                 [rect.right_top(), rect.right_bottom()],
@@ -797,135 +847,108 @@ fn rail(root: &mut egui::Ui, ed: &mut Editor, state: &mut UiState, orbit: &mut O
 }
 
 fn right_stack(root: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
+    let max_width = (root.available_width() * 0.48).clamp(0.0, 520.0);
     egui::Panel::right("inspector")
         .resizable(true)
-        .default_size(360.0)
-        .size_range(300.0..=520.0)
+        .default_size(360.0_f32.min(max_width))
+        .size_range(300.0_f32.min(max_width)..=max_width)
         .show_separator_line(false)
         .frame(egui::Frame::NONE.fill(CANVAS).inner_margin(Margin::same(8)))
         .show(root, |ui| {
-            let gap = theme::GAP;
             let avail = ui.available_height();
-            let top_h = ((avail - gap) * 0.42).clamp(120.0, (avail - gap - 140.0).max(120.0));
-            theme::card(ui, top_h, |ui| upper_card(ui, ed, state));
+            if avail < 370.0 {
+                egui::ScrollArea::vertical()
+                    .id_salt(("compact-inspector", state.right_mode.label()))
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        egui::Frame::new()
+                            .fill(theme::PANEL)
+                            .stroke(Stroke::new(1.0, BORDER))
+                            .corner_radius(theme::RADIUS)
+                            .inner_margin(Margin::same(8))
+                            .show(ui, |ui| {
+                                ui.set_min_width(ui.available_width());
+                                egui::CollapsingHeader::new("Browse")
+                                    .id_salt(("compact-browse", state.right_mode.label()))
+                                    .default_open(true)
+                                    .show(ui, |ui| upper_card(ui, ed, state, false));
+                                ui.separator();
+                                lower_card(ui, ed, state, false);
+                            });
+                    });
+                return;
+            }
+
+            let gap = theme::GAP;
+            let top_h = (avail - gap) * 0.42;
+            theme::card(ui, top_h, |ui| upper_card(ui, ed, state, true));
             ui.add_space(gap);
             let rest = ui.available_height();
-            theme::card(ui, rest, |ui| lower_card(ui, ed, state));
+            theme::card(ui, rest, |ui| lower_card(ui, ed, state, true));
         });
 }
 
-fn upper_card(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
-    match state.right_mode {
-        RightMode::Morph => {
-            morph_tabs(ui, ed);
-            ui.add_space(4.0);
-            egui::ScrollArea::vertical()
-                .id_salt("morph-subs")
-                .auto_shrink([false, false])
-                .show(ui, |ui| ui::morph_sub_list(ui, ed));
-        }
-        RightMode::Material => {
-            material_tabs(ui, state);
-            ui.add_space(4.0);
-            egui::ScrollArea::vertical()
-                .id_salt("mat-browse")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui::material_browser(ui, ed, state.material_section)
-                });
-        }
-        RightMode::Face => {
-            ui.label(RichText::new("Face").strong().size(12.5).color(TEXT));
-            ui.add_space(4.0);
-            egui::ScrollArea::vertical()
-                .id_salt("faces")
-                .auto_shrink([false, false])
-                .show(ui, |ui| ui::face_list(ui, ed));
-        }
-        RightMode::Pose => {
-            ui.label(RichText::new("Poses").strong().size(12.5).color(TEXT));
-            ui.add_space(4.0);
-            egui::ScrollArea::vertical()
-                .id_salt("poses")
-                .auto_shrink([false, false])
-                .show(ui, |ui| ui::pose_list(ui, ed));
-        }
-        RightMode::Export => {
-            ui.label(RichText::new("Export").strong().size(12.5).color(TEXT));
-            ui.add_space(4.0);
-            egui::ScrollArea::vertical()
-                .id_salt("export-sum")
-                .auto_shrink([false, false])
-                .show(ui, |ui| ui::export_summary(ui, ed));
-        }
+fn inspector_section(
+    ui: &mut egui::Ui,
+    section: &str,
+    mode: RightMode,
+    scroll: bool,
+    draw: impl FnOnce(&mut egui::Ui),
+) {
+    if scroll {
+        egui::ScrollArea::vertical()
+            .id_salt((section, mode.label()))
+            .auto_shrink([false, false])
+            .show(ui, draw);
+    } else {
+        draw(ui);
     }
 }
 
-fn lower_card(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Properties").strong().size(12.5).color(TEXT));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(
-                RichText::new(state.right_mode.label())
-                    .size(11.0)
-                    .color(TEXT_DIM),
-            );
-        });
+fn upper_card(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState, scroll: bool) {
+    let mode = state.right_mode;
+    match mode {
+        RightMode::Morph => morph_tabs(ui, ed),
+        RightMode::Material => material_tabs(ui, state),
+        _ => {
+            let heading = if mode == RightMode::Pose {
+                "Poses"
+            } else {
+                mode.label()
+            };
+            ui.label(RichText::new(heading).strong().size(12.5).color(TEXT));
+        }
+    }
+    ui.add_space(4.0);
+    inspector_section(ui, "inspector-browser", mode, scroll, |ui| match mode {
+        RightMode::Morph => ui::morph_sub_list(ui, ed),
+        RightMode::Material => ui::material_browser(ui, ed, state.material_section),
+        RightMode::Face => ui::face_list(ui, ed),
+        RightMode::Pose => ui::pose_list(ui, ed),
+        RightMode::Export => ui::export_summary(ui, ed),
     });
+}
+
+fn lower_card(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState, scroll: bool) {
+    let mode = state.right_mode;
+    ui.label(RichText::new("Properties").strong().size(12.5).color(TEXT));
     ui.add_space(2.0);
-    match state.right_mode {
-        RightMode::Morph => {
-            let searching = !ed.search.trim().is_empty();
-            ui.horizontal(|ui| {
-                let title = if searching {
-                    "Search results".to_string()
-                } else {
-                    format!("{}  ·  {}", ed.selected.0, ed.selected.1)
-                };
-                ui.label(RichText::new(title).size(11.5).color(TEXT_DIM));
-                if !searching {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.small_button("Reset group").clicked() {
-                            let (t, s) = ed.selected.clone();
-                            ed.reset_group(&t, &s);
-                        }
-                    });
-                }
-            });
-            egui::ScrollArea::vertical()
-                .id_salt("morph-sliders")
-                .auto_shrink([false, false])
-                .show(ui, |ui| ui::morph_sliders(ui, ed));
-        }
-        RightMode::Material => {
-            egui::ScrollArea::vertical()
-                .id_salt("mat-props")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui::material_properties(ui, ed, state.material_section)
-                });
-        }
-        RightMode::Face => {
-            egui::ScrollArea::vertical()
-                .id_salt("face-props")
-                .auto_shrink([false, false])
-                .show(ui, |ui| ui::face_properties(ui, ed));
-        }
-        RightMode::Pose => {
-            egui::ScrollArea::vertical()
-                .id_salt("pose-props")
-                .auto_shrink([false, false])
-                .show(ui, |ui| ui::pose_properties(ui, ed));
-        }
-        RightMode::Export => {
-            egui::ScrollArea::vertical()
-                .id_salt("export-props")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui::export_controls(ui, ed);
-                });
-        }
+    if mode == RightMode::Morph {
+        let title = if ed.search.trim().is_empty() {
+            format!("{}  ·  {}", ed.selected.0, ed.selected.1)
+        } else {
+            "Search results".into()
+        };
+        ui.add(egui::Label::new(RichText::new(&title).size(11.5).color(TEXT_DIM)).truncate())
+            .on_hover_text(title);
     }
+    inspector_section(ui, "inspector-properties", mode, scroll, |ui| match mode {
+        RightMode::Morph => ui::morph_sliders(ui, ed),
+        RightMode::Material => ui::material_properties(ui, ed, state.material_section),
+        RightMode::Face => ui::face_properties(ui, ed),
+        RightMode::Pose => ui::pose_properties(ui, ed),
+        RightMode::Export => ui::export_controls(ui, ed),
+    });
 }
 
 fn morph_tabs(ui: &mut egui::Ui, ed: &mut Editor) {
@@ -1148,6 +1171,8 @@ fn help_window(ctx: &egui::Context, open: &mut bool) {
                         ("Ctrl+O", "Open"),
                         ("Ctrl+N", "New"),
                         (commands::SHORTCUT, "Find command"),
+                        ("↑ / ↓", "Select a result in Find command"),
+                        ("Enter", "Run the selected command"),
                     ] {
                         ui.label(RichText::new(key).color(ACCENT));
                         ui.label(action);

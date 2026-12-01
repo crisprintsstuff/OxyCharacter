@@ -17,6 +17,7 @@ pub const SHORTCUT: &str = "Ctrl+K";
 pub struct Palette {
     query: String,
     focus_search: bool,
+    selection: Option<usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -32,6 +33,8 @@ enum Action {
     Skeleton,
     MirrorPose,
     Wardrobe,
+    Inspector,
+    Shelf,
     Workspace(RightMode),
 }
 
@@ -53,6 +56,8 @@ const COMMANDS: &[(&str, Action)] = &[
     ("Toggle skeleton", Action::Skeleton),
     ("Mirror pose", Action::MirrorPose),
     ("Open wardrobe", Action::Wardrobe),
+    ("Toggle inspector", Action::Inspector),
+    ("Toggle shelf", Action::Shelf),
     ("Morph workspace", Action::Workspace(RightMode::Morph)),
     ("Face workspace", Action::Workspace(RightMode::Face)),
     ("Material workspace", Action::Workspace(RightMode::Material)),
@@ -86,6 +91,8 @@ impl Action {
                 state.left_tab = LeftTab::Wardrobe;
                 state.shelf_collapsed = false;
             }
+            Self::Inspector => state.inspector_collapsed = !state.inspector_collapsed,
+            Self::Shelf => state.shelf_collapsed = !state.shelf_collapsed,
             Self::Workspace(mode) => state.right_mode = mode,
         }
     }
@@ -95,6 +102,7 @@ pub fn open(state: &mut UiState) {
     state.commands = Some(Palette {
         query: String::new(),
         focus_search: true,
+        selection: None,
     });
 }
 
@@ -107,6 +115,22 @@ pub fn shortcut(ctx: &egui::Context, state: &mut UiState) {
 fn matches(label: &str, query: &str) -> bool {
     let label = label.to_ascii_lowercase();
     query.split_whitespace().all(|word| label.contains(word))
+}
+
+/// Move among enabled rows, wrapping at the ends.
+fn selection(enabled: &[usize], current: Option<usize>, step: i8) -> Option<usize> {
+    if enabled.is_empty() {
+        return None;
+    }
+    let position = current.and_then(|row| enabled.iter().position(|&i| i == row));
+    let index = match (position, step) {
+        (Some(i), -1) => i.checked_sub(1).unwrap_or(enabled.len() - 1),
+        (Some(i), 1) => (i + 1) % enabled.len(),
+        (Some(i), _) => i,
+        (None, -1) => enabled.len() - 1,
+        (None, _) => 0,
+    };
+    Some(enabled[index])
 }
 
 pub fn show(
@@ -123,11 +147,30 @@ pub fn show(
         let width = (ctx.viewport_rect().width() - 44.0).clamp(200.0, 380.0);
         ui.set_width(width);
         ui.heading(egui::RichText::new("Find command").color(crate::theme::TEXT));
+        let search_id = ui.make_persistent_id("search");
+        let focused = ui.memory(|memory| memory.has_focus(search_id));
+        let step = if focused {
+            ui.input_mut(|input| {
+                if input.consume_key(Modifiers::NONE, Key::ArrowDown) {
+                    1
+                } else if input.consume_key(Modifiers::NONE, Key::ArrowUp) {
+                    -1
+                } else {
+                    0
+                }
+            })
+        } else {
+            0
+        };
         let input = ui.add(
             egui::TextEdit::singleline(&mut palette.query)
+                .id(search_id)
                 .hint_text("Search commands…")
                 .desired_width(width),
         );
+        if input.changed() {
+            palette.selection = None;
+        }
         if std::mem::take(&mut palette.focus_search) {
             input.request_focus();
         }
@@ -143,26 +186,36 @@ pub fn show(
             ui.weak("No matching commands.");
             return None;
         }
-        let mut chosen = enter
-            .then(|| {
-                found
-                    .iter()
-                    .find(|(_, action)| action.enabled(ed))
-                    .map(|(_, action)| *action)
-            })
-            .flatten();
+        let enabled: Vec<_> = found
+            .iter()
+            .enumerate()
+            .filter_map(|(row, (_, action))| action.enabled(ed).then_some(row))
+            .collect();
+        palette.selection = selection(&enabled, palette.selection, step);
+        let mut chosen = if enter {
+            palette.selection.map(|row| found[row].1)
+        } else {
+            None
+        };
         egui::ScrollArea::vertical()
-            .max_height(300.0)
+            .max_height((ctx.viewport_rect().height() - 126.0).clamp(72.0, 300.0))
             .show(ui, |ui| {
-                for (label, action) in found {
-                    if ui
-                        .add_enabled(action.enabled(ed), egui::Button::new(label).frame(false))
-                        .clicked()
-                    {
+                for (row, (label, action)) in found.into_iter().enumerate() {
+                    let active = palette.selection == Some(row);
+                    let response = ui.add_enabled(
+                        action.enabled(ed),
+                        egui::Button::selectable(active, label)
+                            .min_size(egui::vec2(ui.available_width(), 22.0)),
+                    );
+                    if active && (step != 0 || input.changed()) {
+                        response.scroll_to_me(None);
+                    }
+                    if response.clicked() {
                         chosen = Some(action);
                     }
                 }
             });
+        ui.weak("↑ ↓ Select    Enter Run    Esc Close");
         chosen
     });
     if let Some(action) = modal.inner {
@@ -176,6 +229,17 @@ pub fn show(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keyboard_selection_skips_disabled_rows_and_wraps() {
+        let enabled = [0, 2, 5];
+        assert_eq!(selection(&enabled, None, 0), Some(0));
+        assert_eq!(selection(&enabled, Some(0), 1), Some(2));
+        assert_eq!(selection(&enabled, Some(5), 1), Some(0));
+        assert_eq!(selection(&enabled, Some(0), -1), Some(5));
+        assert_eq!(selection(&enabled, Some(3), 0), Some(0));
+        assert_eq!(selection(&[], Some(0), 1), None);
+    }
 
     #[test]
     fn find_command_matches_words_in_any_order() {
