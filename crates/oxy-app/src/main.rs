@@ -14,6 +14,7 @@
 
 mod bridge;
 mod clothing;
+mod commands;
 mod document;
 mod editor;
 mod file_dialog;

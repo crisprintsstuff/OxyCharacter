@@ -25,6 +25,7 @@ pub struct UiState {
     pub export_path: Option<std::path::PathBuf>,
     pub dialogs: file_dialog::FileDialogState,
     pub right_mode: RightMode,
+    pub commands: Option<crate::commands::Palette>,
     /// Window menu hides the shelf. Rail buttons for presets, skin and
     /// accessories show it again. Default (false) keeps the shelf open.
     pub shelf_collapsed: bool,
@@ -51,7 +52,7 @@ pub enum RightMode {
 }
 
 impl RightMode {
-    /// Order of the centered mode switch.
+    /// Order of the workspace tabs.
     pub const ALL: [Self; 5] = [
         Self::Morph,
         Self::Face,
@@ -858,6 +859,10 @@ pub(crate) fn pose_properties(ui: &mut egui::Ui, ed: &mut Editor) {
             .color(TEXT_DIM),
     );
     ui.checkbox(&mut ed.show_skeleton, "Show skeleton");
+    let mirror = ui
+        .button("Mirror pose")
+        .on_hover_text("Flip the current pose left to right")
+        .clicked();
     ui.separator();
 
     ui.label("Bone");
@@ -913,6 +918,11 @@ pub(crate) fn pose_properties(ui: &mut egui::Ui, ed: &mut Editor) {
     {
         ed.pose_offsets.clear();
         ed.dirty = true;
+    }
+    if mirror {
+        ed.commit_history();
+        ed.mirror_pose();
+        ed.commit_history_labelled("Mirror pose");
     }
     ui.label(
         RichText::new("Joint rotations are saved in the project. Export uses its own bind pose.")

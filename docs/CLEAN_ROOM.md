@@ -52,5 +52,6 @@ Process:
 | 2026-11-10 | P. Schönemann, "A generalized solution of the orthogonal Procrustes problem" (1966); N. Higham, "Computing the polar decomposition — with applications" (1986) | Published papers | Fitting a local rotation and scale to carry expressions onto a shaped face | Standard constructions reimplemented in `oxy_mesh::transport`; the papers were not fetched |
 | 2026-11-10 | Khronos glTF 2.0 specification, sparse accessors (§3.6.2.3) | Open standard | Smaller morph targets | Spec followed; checked with the Khronos validator |
 | 2026-11-10 | Web search results about Reallusion's Python API (`RLPy`) and the README of github.com/reallusion/iClone | Search snippets; the README says the repository is governed by Reallusion's EULA | Whether plugins written for a commercial character creator could run here | Considered and deferred by the maintainer. No sample code, API reference or plugin was read; the clone was deleted after reading the README's licensing notice |
+| 2026-12-01 | OxyBrush Beta workspace UI and OxyStudio installed-app layout | MIT OR Apache-2.0, sister projects | Shared palette, workspace navigation and local app discovery | Reused the Oxy family palette and matched the launcher’s documented package locations. |
 
 Add new rows at the bottom.

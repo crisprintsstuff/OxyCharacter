@@ -13,6 +13,7 @@ use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts};
 use egui::{Color32, Margin, RichText, Stroke};
 
+use crate::commands;
 use crate::document::{After, PathDialog};
 use crate::editor::Editor;
 use crate::scene::{CharacterHeight, Orbit, ViewportRect};
@@ -43,10 +44,12 @@ pub fn ui_system(
     );
     let ed = &mut *editor;
     let previous_hover = ed.hovered.take();
+    commands::shortcut(&ctx, &mut state);
     ui::shortcuts(&ctx, ed);
     let dirty = ed.has_unsaved_changes();
 
     top_bar(&mut root, ed, &mut state, &mut orbit, height.0, dirty);
+    workspace_bar(&mut root, ed, &mut state);
     tool_options(
         &mut root,
         ed,
@@ -69,6 +72,7 @@ pub fn ui_system(
     ui::document_windows(&ctx, ed);
     crate::plugins::window(&ctx, &mut state.plugins);
     ui::service_dialogs(&ctx, ed, &mut state);
+    commands::show(&ctx, ed, &mut state, &mut orbit, height.0);
     help_window(&ctx, &mut state.help_open);
     about_window(&ctx, ed, &mut state.about_open);
 
@@ -94,32 +98,55 @@ fn top_bar(
         .show_separator_line(false)
         .frame(theme::bar_frame(BAR))
         .show(root, |ui| {
-            let bar_h = 32.0;
-            let (full, _) = ui.allocate_exact_size(
-                egui::vec2(ui.available_width(), bar_h),
-                egui::Sense::empty(),
-            );
-            let center_w = 86.0 * RightMode::ALL.len() as f32;
-            let center = egui::Rect::from_center_size(full.center(), egui::vec2(center_w, bar_h));
-            let left =
-                egui::Rect::from_min_max(full.min, egui::pos2(center.min.x - 8.0, full.max.y));
-            let right =
-                egui::Rect::from_min_max(egui::pos2(center.max.x + 8.0, full.min.y), full.max);
-            let mut left_ui = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(left)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            );
+            let (full, _) = ui
+                .allocate_exact_size(egui::vec2(ui.available_width(), 29.0), egui::Sense::empty());
+            let split = full.right() - 170.0;
+            let (left, right) = split_bar(full, split);
+            let mut left_ui = row_ui(ui, left, egui::Layout::left_to_right(egui::Align::Center));
             brand(&mut left_ui, dirty);
             left_ui.separator();
-            menus(&mut left_ui, ed, state, orbit, height);
-            let mut mid = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(center)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            );
-            mode_switch(&mut mid, state);
-            trailing_tools(ui, right, ed, state);
+            if left.width() >= 590.0 {
+                egui::MenuBar::new().ui(&mut left_ui, |ui| menus(ui, ed, state, orbit, height));
+            } else {
+                egui::containers::menu::MenuButton::new("Menu").ui(&mut left_ui, |ui| {
+                    menus(ui, ed, state, orbit, height);
+                });
+            }
+            let mut right_ui = row_ui(ui, right, egui::Layout::right_to_left(egui::Align::Center));
+            if right_ui
+                .add(egui::Button::new("Find command").shortcut_text(commands::SHORTCUT))
+                .on_hover_text("Search OxyCharacter commands and workspaces")
+                .clicked()
+            {
+                commands::open(state);
+            }
+            hairline(ui, BORDER);
+        });
+}
+
+fn split_bar(full: egui::Rect, split: f32) -> (egui::Rect, egui::Rect) {
+    (
+        egui::Rect::from_min_max(full.min, egui::pos2(split - 6.0, full.max.y)),
+        egui::Rect::from_min_max(egui::pos2(split, full.min.y), full.max),
+    )
+}
+
+fn row_ui(ui: &mut egui::Ui, rect: egui::Rect, layout: egui::Layout) -> egui::Ui {
+    ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout))
+}
+
+fn workspace_bar(root: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
+    egui::Panel::top("workspaces")
+        .show_separator_line(false)
+        .frame(theme::bar_frame(BAR))
+        .show(root, |ui| {
+            let (full, _) = ui
+                .allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::empty());
+            let (left, right) = split_bar(full, full.right() - 195.0);
+            let mut workspace = row_ui(ui, left, egui::Layout::left_to_right(egui::Align::Center));
+            mode_switch(&mut workspace, state);
+            let mut tools = row_ui(ui, right, egui::Layout::right_to_left(egui::Align::Center));
+            trailing_tools(&mut tools, ed, state);
             hairline(ui, BORDER);
         });
 }
@@ -141,21 +168,18 @@ fn brand(ui: &mut egui::Ui, dirty: bool) {
     }
 }
 
-fn trailing_tools(ui: &mut egui::Ui, rect: egui::Rect, ed: &mut Editor, state: &mut UiState) {
-    let mut tools = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect)
-            .layout(egui::Layout::right_to_left(egui::Align::Center)),
-    );
-    // right_to_left: the first widget is the rightmost.
-    if avatar(&mut tools).clicked() {
-        state.about_open = true;
+fn trailing_tools(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
+    if theme::chip(ui, "Shelf", !state.shelf_collapsed, true)
+        .on_hover_text("Show or hide the character shelf")
+        .clicked()
+    {
+        state.shelf_collapsed = !state.shelf_collapsed;
     }
-    if theme::icon_button(&mut tools, Icon::Send, "Send to OxyBrush", false, true).clicked() {
+    if theme::icon_button(ui, Icon::Send, "Send to OxyBrush", false, true).clicked() {
         ed.send_to_oxybrush();
     }
     if theme::icon_button(
-        &mut tools,
+        ui,
         Icon::Import,
         "Import an OxyBrush project (.oxb)",
         false,
@@ -177,38 +201,23 @@ fn trailing_tools(ui: &mut egui::Ui, rect: egui::Rect, ed: &mut Editor, state: &
         .history
         .undo_label()
         .map_or_else(|| "Undo".to_string(), |l| format!("Undo {l}"));
-    if theme::icon_button(&mut tools, Icon::Redo, redo_tip, false, can_redo).clicked() {
+    if theme::icon_button(ui, Icon::Redo, redo_tip, false, can_redo).clicked() {
         ed.redo();
     }
-    if theme::icon_button(&mut tools, Icon::Undo, undo_tip, false, can_undo).clicked() {
+    if theme::icon_button(ui, Icon::Undo, undo_tip, false, can_undo).clicked() {
         ed.undo();
     }
-    let before = ed.search.clone();
-    let _ = theme::search_field(&mut tools, &mut ed.search, "Search morphs…", 220.0);
-    if ed.search != before && !ed.search.trim().is_empty() {
-        state.right_mode = RightMode::Morph;
-    }
-}
-
-/// Round mark in the avatar slot. It opens About — there is no account system.
-fn avatar(ui: &mut egui::Ui) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::click());
-    ui.painter().circle_filled(rect.center(), 13.0, ACCENT);
-    theme::paint_icon(ui.painter(), rect.shrink(7.0), Icon::Head, Color32::WHITE);
-    resp.on_hover_text("About OxyCharacter")
 }
 
 fn menus(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState, orbit: &mut Orbit, height: f32) {
-    egui::MenuBar::new().ui(ui, |ui| {
-        file_menu(ui, ed);
-        edit_menu(ui, ed);
-        mode_menu(ui, state);
-        window_menu(ui, state);
-        viewport_menu(ui, ed, orbit, height);
-        let user_dir = ed.session.as_ref().map(|s| s.user_dir.clone());
-        crate::plugins::menu(ui, &mut state.plugins, user_dir.as_deref());
-        help_menu(ui, state);
-    });
+    file_menu(ui, ed);
+    edit_menu(ui, ed);
+    mode_menu(ui, state);
+    window_menu(ui, state);
+    viewport_menu(ui, ed, orbit, height);
+    let user_dir = ed.session.as_ref().map(|s| s.user_dir.clone());
+    crate::plugins::menu(ui, &mut state.plugins, user_dir.as_deref());
+    help_menu(ui, state);
 }
 
 fn file_menu(ui: &mut egui::Ui, ed: &mut Editor) {
@@ -360,13 +369,32 @@ fn help_menu(ui: &mut egui::Ui, state: &mut UiState) {
 }
 
 fn mode_switch(ui: &mut egui::Ui, state: &mut UiState) {
-    let labels: Vec<&str> = RightMode::ALL.iter().map(|m| m.label()).collect();
-    let current = RightMode::ALL
-        .iter()
-        .position(|m| *m == state.right_mode)
-        .unwrap_or(0);
-    if let Some(i) = theme::segmented(ui, "mode", &labels, current) {
-        state.right_mode = RightMode::ALL[i];
+    ui.spacing_mut().item_spacing.x = 4.0;
+    let required = RightMode::ALL.len() as f32 * (theme::WORKSPACE_TAB_WIDTH + 4.0) - 4.0;
+    if ui.available_width() < required {
+        egui::ComboBox::from_id_salt("compact_workspace")
+            .selected_text(state.right_mode.label())
+            .width(ui.available_width().min(145.0))
+            .show_ui(ui, |ui| {
+                for mode in RightMode::ALL {
+                    ui.selectable_value(&mut state.right_mode, mode, mode.label());
+                }
+            })
+            .response
+            .on_hover_text("Switch workspace");
+        return;
+    }
+    for mode in RightMode::ALL {
+        let icon = match mode {
+            RightMode::Morph => Icon::Preset,
+            RightMode::Face => Icon::Head,
+            RightMode::Material => Icon::Skin,
+            RightMode::Pose => Icon::Bone,
+            RightMode::Export => Icon::Send,
+        };
+        if theme::workspace_tab(ui, mode.label(), icon, state.right_mode == mode).clicked() {
+            state.right_mode = mode;
+        }
     }
 }
 
@@ -382,7 +410,7 @@ fn tool_options(
         .show_separator_line(false)
         .frame(theme::bar_frame(TOOL_BAR))
         .show(root, |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 match state.right_mode {
                     RightMode::Morph => morph_tools(ui, ed, focus),
@@ -397,12 +425,11 @@ fn tool_options(
 }
 
 fn morph_tools(ui: &mut egui::Ui, ed: &mut Editor, focus: Option<&str>) {
-    ui.label(RichText::new("Mirror").size(11.5).color(TEXT_DIM));
-    if theme::chip(ui, "X", ed.symmetry, true).clicked() {
+    theme::search_field(ui, &mut ed.search, "Search morphs…", 174.0);
+    ui.separator();
+    if theme::chip(ui, "Mirror X", ed.symmetry, true).clicked() {
         ed.symmetry = !ed.symmetry;
     }
-    theme::chip(ui, "Y", false, false).on_hover_text("Only the left/right axis (X) is mirrored.");
-    theme::chip(ui, "Z", false, false).on_hover_text("Only the left/right axis (X) is mirrored.");
     ui.separator();
     if theme::chip(ui, "Modified", ed.modified_only, true).clicked() {
         ed.modified_only = !ed.modified_only;
@@ -808,7 +835,7 @@ fn upper_card(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
                 });
         }
         RightMode::Face => {
-            ui.label(RichText::new("Face").strong().size(12.5));
+            ui.label(RichText::new("Face").strong().size(12.5).color(TEXT));
             ui.add_space(4.0);
             egui::ScrollArea::vertical()
                 .id_salt("faces")
@@ -816,7 +843,7 @@ fn upper_card(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
                 .show(ui, |ui| ui::face_list(ui, ed));
         }
         RightMode::Pose => {
-            ui.label(RichText::new("Poses").strong().size(12.5));
+            ui.label(RichText::new("Poses").strong().size(12.5).color(TEXT));
             ui.add_space(4.0);
             egui::ScrollArea::vertical()
                 .id_salt("poses")
@@ -824,7 +851,7 @@ fn upper_card(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
                 .show(ui, |ui| ui::pose_list(ui, ed));
         }
         RightMode::Export => {
-            ui.label(RichText::new("Export").strong().size(12.5));
+            ui.label(RichText::new("Export").strong().size(12.5).color(TEXT));
             ui.add_space(4.0);
             egui::ScrollArea::vertical()
                 .id_salt("export-sum")
@@ -836,7 +863,7 @@ fn upper_card(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
 
 fn lower_card(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Properties").strong().size(12.5));
+        ui.label(RichText::new("Properties").strong().size(12.5).color(TEXT));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(
                 RichText::new(state.right_mode.label())
@@ -903,7 +930,7 @@ fn lower_card(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
 
 fn morph_tabs(ui: &mut egui::Ui, ed: &mut Editor) {
     if !ed.search.trim().is_empty() {
-        ui.label(RichText::new("Search").strong().size(12.5));
+        ui.label(RichText::new("Search").strong().size(12.5).color(TEXT));
         return;
     }
     let tops: Vec<String> = ed.categories.iter().map(|c| c.top.clone()).collect();
@@ -1120,6 +1147,7 @@ fn help_window(ctx: &egui::Context, open: &mut bool) {
                         ("Ctrl+Shift+S", "Save as"),
                         ("Ctrl+O", "Open"),
                         ("Ctrl+N", "New"),
+                        (commands::SHORTCUT, "Find command"),
                     ] {
                         ui.label(RichText::new(key).color(ACCENT));
                         ui.label(action);

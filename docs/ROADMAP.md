@@ -1,6 +1,6 @@
 # OxyCharacter roadmap
 
-**Last updated:** 2026-11-28 (viewport posing) · **Version:** 0.0.2-alpha
+**Last updated:** 2026-12-01 (OxyBrush Beta workspace styling) · **Version:** 0.0.2-alpha
 
 Status of each milestone, what's left, and what comes next. Design and
 algorithms behind them are in [PLAN.md](PLAN.md); decisions in [adr/](adr/).
@@ -37,14 +37,16 @@ Cargo workspace, CI (fmt, clippy, test), clean-room policy, `oxy-mesh`
 - Bevy + egui editor: morph categories and sliders, region highlight on hover,
   symmetry, search, presets, randomize, skin swatches. The window chrome was
   restyled on 2026-11-09 to the shared Oxy family layout (mode switch, tool
-  rail, shelf, stacked inspector) without dropping those editors.
+  rail, shelf, stacked inspector) without dropping those editors. The
+  dark slate and copper workspace tabs match OxyBrush Beta. A command
+  palette opens from the title row or Ctrl+K (Cmd+K on macOS).
 
 ### M1.5 — OxyBrush bridge ✅
 - Independent `.oxb` reader/writer; `VMAP` (OxyBrush ≥ 2.5.8) for exact
   vertex correspondence, topology matching as fallback.
 - Send to OxyBrush (+ link file), file watch, import dialog: reshaped body →
   custom morph slider (subdivision level 0 when present), new pieces →
-  accessories. Drag-and-drop import.
+  accessories. Drag-and-drop import. Send finds stable OxyBrush copies\n  installed by OxyStudio as well as conventional installations.
 
 ### M2 — Rigged & exportable ✅
 - CC0 MakeHuman default skeleton (163 bones) and weights; joints on aux
@@ -177,7 +179,8 @@ Photo-to-head fitting, cloth simulation preview, USD. (Scripting landed early as
 - **Skinning is linear blend**: elbows/shoulders pinch in extreme poses
   (corrective shapes or dual quaternions later).
 - **Posing** supports per-bone rotation offsets over presets, including
-  direct bone picking and rotation rings in the viewport. Animation clips
+  direct bone picking, rotation rings in the viewport, and left/right pose
+  mirroring. Animation clips
   and inverse kinematics are still open.
 - **Breast/cup and proportion targets** that depend on body type are not
   imported yet.

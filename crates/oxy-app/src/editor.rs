@@ -206,13 +206,61 @@ impl Editor {
         self.dirty = true;
     }
 
+    pub fn mirror_pose(&mut self) {
+        use oxy_io::glam::EulerRot;
+
+        let Some(rig) = &self.asset.rig else {
+            return;
+        };
+        let evaluated = self.asset.evaluate_full(&self.params);
+        let bind = rig.bind_matrices(&evaluated.joints);
+        let preset = oxy_rig::pose::solve(rig, &bind, &oxy_rig::pose::PRESETS[self.pose]);
+        let local = self.apply_pose_offsets(rig, preset.clone());
+        let mirrored = oxy_rig::pose::mirror(rig, &bind, &local);
+        for (index, bone) in rig.bones.iter().enumerate() {
+            if (local[index].conjugate() * mirrored[index])
+                .xyz()
+                .length_squared()
+                < 1e-12
+            {
+                continue;
+            }
+            let offset = (preset[index].conjugate() * mirrored[index]).normalize();
+            if offset.xyz().length_squared() < 1e-12 {
+                self.pose_offsets.remove(&bone.name);
+            } else {
+                let (x, y, z) = offset.to_euler(EulerRot::XYZ);
+                self.pose_offsets
+                    .insert(bone.name.clone(), [x, y, z].map(f32::to_degrees));
+            }
+        }
+        self.dirty = true;
+        self.status = "Mirrored pose".into();
+    }
+
+    fn apply_pose_offsets(
+        &self,
+        rig: &oxy_rig::Rig,
+        mut local: Vec<oxy_io::glam::Quat>,
+    ) -> Vec<oxy_io::glam::Quat> {
+        use oxy_io::glam::{EulerRot, Quat};
+
+        for (bone, rotation) in rig.bones.iter().zip(&mut local) {
+            if let Some(degrees) = self.pose_offsets.get(&bone.name) {
+                let [x, y, z] = degrees.map(f32::to_radians);
+                *rotation *= Quat::from_euler(EulerRot::XYZ, x, y, z);
+            }
+        }
+        local
+    }
+
     /// Pose the evaluated body; updates the skeleton overlay and skinning matrices.
     pub fn apply_pose(
         &mut self,
         ev: &oxy_io::Evaluated,
         normals: &[oxy_io::glam::Vec3],
     ) -> (Vec<oxy_io::glam::Vec3>, Vec<oxy_io::glam::Vec3>) {
-        use oxy_io::glam::{EulerRot, Mat4, Quat, Vec3};
+        use oxy_io::glam::{Mat4, Quat, Vec3};
         self.skeleton_lines.clear();
         self.bone_rotations.clear();
         self.skin_mats.clear();
@@ -220,13 +268,8 @@ impl Editor {
             return (ev.body.clone(), normals.to_vec());
         };
         let bind = rig.bind_matrices(&ev.joints);
-        let mut local = oxy_rig::pose::solve(rig, &bind, &oxy_rig::pose::PRESETS[self.pose]);
-        for (bone, rotation) in rig.bones.iter().zip(&mut local) {
-            if let Some(degrees) = self.pose_offsets.get(&bone.name) {
-                let [x, y, z] = degrees.map(f32::to_radians);
-                *rotation *= Quat::from_euler(EulerRot::XYZ, x, y, z);
-            }
-        }
+        let preset = oxy_rig::pose::solve(rig, &bind, &oxy_rig::pose::PRESETS[self.pose]);
+        let mut local = self.apply_pose_offsets(rig, preset);
         let gaze = self.expression.gaze;
         if gaze != [0.0, 0.0] {
             let q = oxy_io::expression::gaze_rotation(gaze);

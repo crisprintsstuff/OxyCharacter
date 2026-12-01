@@ -7,6 +7,10 @@ development branch. Publishing a version is a git tag; see
 ## [Unreleased]
 
 ### Added
+- OxyBrush Beta’s workspace styling, with a dedicated workspace row and
+  searchable project, viewport and workspace commands.
+- **Send to OxyBrush** finds default and OxyStudio-managed installations.
+- **Mirror pose** flips the current body pose left to right as one undo step.
 - **Pose** mode can select and highlight a bone, edit local rotation offsets
   over a preset, and save those offsets in projects with undo and redo.
 - Click a bone in the Pose viewport and drag a colored rotation ring. Each
