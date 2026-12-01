@@ -74,5 +74,27 @@ preserves triangle winding.
 
 Run `oxy extract-cc-body avatar.ccAvatar body.oxyb` and open the result with
 `oxycharacter --bundle body.oxyb`. The bundle contains one static body mesh.
-The native rig, skin weights, morphs, materials and project state need
-separate readers.
+
+### Rigged body extraction
+
+`oxy extract-cc-rig avatar.ccAvatar rigged.oxyb` uses the same verified
+body cache and looks up its skin record by the render object's ID.
+The skin record contains two counted matrix tables, a flagged weight table
+in base vertex order, and a matching palette of bone object IDs. The
+observed second matrix table is identity. The reader checks the object
+references, matrix layout, weight sums, and vertex count before using it.
+Bone records give the hierarchy through child object IDs.
+
+The first matrix table supplies the weighted bones' transforms in the
+body cache's pose. Retain the necessary unweighted ancestors so selecting
+an upper arm or another control also moves its descendants. For an ancestor
+without a saved transform, reconstruct its pivot from a coincident or
+nearby relative using the adjacent named reference transform table. The
+supported root comes from that same table. Use the saved body as the
+bundle's rest shape, with rigid bone frames and up to four weights per
+vertex, renormalized when needed. This makes the pose editable in
+OxyCharacter and exportable as a skinned glTF.
+
+The command rejects unrecognized or ambiguous records. The static body
+and sculpt commands remain available. Morphs, materials, clothing,
+animation, and full project state are beyond this layout.

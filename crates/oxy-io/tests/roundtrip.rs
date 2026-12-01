@@ -754,3 +754,51 @@ fn native_body_roundtrips_when_the_private_fixture_is_available() {
     assert!(vertices > 0 && triangles > 0);
     assert!(asset.rig.is_none());
 }
+
+#[test]
+fn native_body_skin_poses_when_the_private_fixture_is_available() {
+    let Some(source) = std::env::var_os("OXY_CC_AVATAR_TEST") else {
+        return;
+    };
+    let asset = oxy_io::cc_native::read_rigged_body(std::path::Path::new(&source)).unwrap();
+    let mut bundle = Vec::new();
+    oxy_io::bundle::write(&asset, &mut bundle).unwrap();
+    let asset = oxy_io::bundle::read(bundle.as_slice()).unwrap();
+    let rig = asset.rig.as_ref().unwrap();
+    let positions = &asset.mesh.base.positions;
+    let normals = asset.mesh.base.compute_normals(positions);
+    let bind = rig.bind_matrices(&rig.joint_positions(positions, &asset.mesh.aux));
+    let mut rotations = vec![glam::Quat::IDENTITY; rig.bones.len()];
+
+    let rest = rig.pose_matrices(&bind, &rotations);
+    let (unchanged, _) = rig.skin_points(positions, &normals, &bind, &rest);
+    assert!(unchanged
+        .iter()
+        .zip(positions)
+        .all(|(a, b)| a.distance(*b) < 1e-5));
+
+    let arm = rig.bone_index("CC_Base_L_Upperarm").unwrap();
+    rig.turn_world(
+        &bind,
+        &mut rotations,
+        arm,
+        glam::Quat::from_rotation_z(0.45),
+    );
+    let posed = rig.pose_matrices(&bind, &rotations);
+    let (moved, _) = rig.skin_points(positions, &normals, &bind, &posed);
+    let displacement = |name| {
+        let i = rig.bone_index(name).unwrap();
+        bind[i].w_axis.distance(posed[i].w_axis)
+    };
+    assert!(displacement("CC_Base_L_Hand") > 0.10);
+    assert!(displacement("CC_Base_Head") < 1e-5);
+    assert!(displacement("CC_Base_R_Hand") < 1e-5);
+    let left_arm_moved = positions
+        .iter()
+        .zip(&moved)
+        .filter(|(before, after)| {
+            before.x > 0.45 && before.y > 0.9 && before.distance(**after) > 0.06
+        })
+        .count();
+    assert!(left_arm_moved > 250, "{left_arm_moved} arm vertices moved");
+}

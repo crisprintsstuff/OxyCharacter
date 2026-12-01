@@ -11,6 +11,8 @@ use serde::Serialize;
 
 use crate::{bundle, oxb, AssetMeta, CharacterAsset, IoError, Result};
 
+mod rig;
+
 const SIGNATURE: &[u8] = b"_RLZeus";
 const BODY_NODE: &str = "CC_Base_Body";
 /// Bytes between the end of the node name and its render index count.
@@ -134,6 +136,31 @@ pub fn extract_body_bundle(src: &Path, out: &Path) -> Result<(usize, usize)> {
         find_body(&data)?.to_mesh(Layout::Body)?
     };
     save_mesh_bundle(&mesh_asset("Character Creator body", mesh), out)
+}
+
+/// Extract a body together with its native bone hierarchy and skin weights.
+pub fn read_rigged_body(path: &Path) -> Result<CharacterAsset> {
+    let data = read_avatar(path)?;
+    let (surface, object) = find_body_record(&data)?;
+    let object = object.ok_or_else(|| IoError::Invalid("Ambiguous body object ID".into()))?;
+    let mesh = surface.to_mesh(Layout::Body)?;
+    let mut asset = mesh_asset("Character Creator body", mesh);
+    let (rig, aux) = rig::read(&data, object, asset.mesh.base.vertex_count())?;
+    asset.rig = Some(rig);
+    asset.mesh.aux = aux;
+    Ok(asset)
+}
+
+/// Publish a complete rigged body bundle at an unused path.
+pub fn extract_rigged_body_bundle(src: &Path, out: &Path) -> Result<(usize, usize, usize)> {
+    let asset = read_rigged_body(src)?;
+    let bones = asset.rig.as_ref().map_or(0, |rig| rig.bones.len());
+    let (vertices, triangles) = save_mesh_bundle(&asset, out)?;
+    Ok((vertices, triangles, bones))
+}
+
+fn z_up(p: Vec3) -> Vec3 {
+    Vec3::new(p.x, p.z, -p.y)
 }
 
 fn save_mesh_bundle(asset: &CharacterAsset, out: &Path) -> Result<(usize, usize)> {
@@ -276,7 +303,7 @@ impl<'a> Surface<'a> {
         // Both layouts use centimetres. The cached body positions are Z-up.
         let positions = vectors(self.positions)
             .map(|p| match layout {
-                Layout::Body => Vec3::new(p.x, p.z, -p.y) * 0.01,
+                Layout::Body => z_up(p) * 0.01,
                 Layout::Sculpt => p * 0.01,
             })
             .collect();
@@ -338,6 +365,10 @@ fn find_sculpt(data: &[u8]) -> Result<Surface<'_>> {
 }
 
 fn find_body(data: &[u8]) -> Result<Surface<'_>> {
+    Ok(find_body_record(data)?.0)
+}
+
+fn find_body_record(data: &[u8]) -> Result<(Surface<'_>, Option<u64>)> {
     validate_header(data)?;
     let label = label_bytes(BODY_NODE);
     let render_tables: Vec<_> = data
@@ -353,7 +384,11 @@ fn find_body(data: &[u8]) -> Result<Surface<'_>> {
             {
                 return None;
             }
-            data.get(tag + 4..tag + 4 + 4 * index_count)
+            let indices = data.get(tag + 4..tag + 4 + 4 * index_count)?;
+            let object = offset
+                .checked_sub(8)
+                .and_then(|start| Some(u64::from_le_bytes(data[start..offset].try_into().ok()?)));
+            Some((indices, object))
         })
         .collect();
     if render_tables.is_empty() {
@@ -365,10 +400,16 @@ fn find_body(data: &[u8]) -> Result<Surface<'_>> {
         .filter(|surface| {
             render_tables
                 .iter()
-                .any(|table| surface.has_render_indices(table))
+                .any(|(table, _)| surface.has_render_indices(table))
         })
         .filter(Surface::is_valid);
-    unique_surface(candidates, "body mesh")
+    let surface = unique_surface(candidates, "body mesh")?;
+    let mut matches = render_tables
+        .into_iter()
+        .filter(|(table, _)| surface.has_render_indices(table));
+    let object = matches.next().and_then(|(_, id)| id).filter(|&id| id != 0);
+    let object = object.filter(|_| matches.next().is_none());
+    Ok((surface, object))
 }
 
 #[cfg(test)]

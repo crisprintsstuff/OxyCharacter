@@ -185,11 +185,16 @@ The [plugin guide](docs/PLUGINS.md) covers the OxyCharacter SDK and the
 optional Character Creator Python adapter. Use **Plugins → Run Character
 Creator Python…** for scripts that query the active avatar or skeleton.
 
-For supported native avatar files, `oxy extract-cc-body` saves the static
-body and `oxy extract-cc-sculpt` saves the embedded sculpt as separate
-`.oxyb` bundles. Open either with `oxycharacter --bundle PATH`.
-See the [interoperability spec](docs/specs/cc-interop.md) for the commands
-and supported layouts.
+For supported native avatars, run `oxy extract-cc-rig avatar.ccAvatar rigged.oxyb`
+to recover the body with its bone hierarchy and skin weights. Open it with
+`oxycharacter --bundle rigged.oxyb`, select a bone in **Pose**, or export the
+rig to glTF. The saved body shape is the starting pose. Where the native
+skin has more than four weights per vertex, the importer keeps the four
+strongest and renormalizes them.
+
+`oxy extract-cc-body` and `oxy extract-cc-sculpt` also produce separate
+static bundles. See the [interoperability spec](docs/specs/cc-interop.md)
+for supported layouts.
 
 ## Projects, undo and autosave
 
