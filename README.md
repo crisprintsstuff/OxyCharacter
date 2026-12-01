@@ -17,13 +17,13 @@ Each archive contains the editor (`oxycharacter`), the CLI (`oxy`), the CC0 char
 
 | Platform | File |
 |---|---|
-| Windows, install (Start Menu and uninstaller) | `OxyCharacter-v0.0.2-alpha-windows-x86_64-setup.exe` |
+| Windows setup (Start Menu and optional desktop shortcut) | `OxyCharacter-v0.0.2-alpha-windows-x86_64-setup.exe` |
 | Windows, portable zip | `OxyCharacter-v0.0.2-alpha-windows-x86_64.zip` |
 | macOS, Apple Silicon and Intel | `OxyCharacter-v0.0.2-alpha-macos-universal.dmg` |
 | Linux x86_64 archive | `OxyCharacter-v0.0.2-alpha-linux-x86_64.tar.gz` |
 | Linux x86_64 AppImage | `OxyCharacter-v0.0.2-alpha-linux-x86_64.AppImage` |
 
-**Windows.** Run the setup exe for a per-user install (no administrator prompt), a Start Menu entry and an uninstaller. Projects then live in `%APPDATA%\OxyCharacter`. Or unzip the portable zip and run `oxycharacter.exe`; that folder has a `portable` marker, so projects stay in a `user` directory next to the exe. From any directory: `oxy info makehuman.oxyb`.
+**Windows.** Run the setup exe for a per-user install (no administrator prompt), a Start Menu entry, optional desktop shortcut and an uninstaller. Projects then live in `%APPDATA%\OxyCharacter`. Or unzip the portable zip and run `oxycharacter.exe`; that folder has a `portable` marker, so projects stay in a `user` directory next to the exe. From any directory: `oxy info makehuman.oxyb`.
 
 **macOS.** Open the disk image and drag **OxyCharacter** to Applications. The command-line tool is `OxyCharacter.app/Contents/MacOS/oxy`. Builds are ad-hoc signed unless the project has configured Developer ID secrets, so Gatekeeper will block a downloaded app the first time. Right-click the app, choose **Open**, then **Open** again. Or, in Terminal:
 

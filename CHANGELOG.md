@@ -11,6 +11,12 @@ development branch. Publishing a version is a git tag; see
   over a preset, and save those offsets in projects with undo and redo.
 - Click a bone in the Pose viewport and drag a colored rotation ring. Each
   drag is one undo step.
+- Optional desktop shortcut in the Windows setup wizard.
+
+### Fixed
+- Build the Windows portable package as a ZIP and validate it with a ZIP
+  reader before release. This restores Windows extraction and OxyStudio
+  installation.
 
 ## [0.0.2-alpha] — 2026-11-10
 

@@ -233,12 +233,14 @@ package_macos() {
 }
 
 package_windows() {
-  local name stage stage_win out_win iss_win
+  local name stage stage_win out_win iss_win archive_win
   name="OxyCharacter-${VERSION}-windows-x86_64"
   stage="$(mktemp -d)"
   copy_flat "$stage/$name"
   : > "$stage/$name/portable"
-  tar -a -c -f "$OUT_DIR/${name}.zip" -C "$stage" "$name"
+  # Git for Windows can put GNU tar on PATH, which writes a TAR for .zip.
+  archive_win="$(cygpath -w "$(cd "$OUT_DIR" && pwd)/${name}.zip")"
+  (cd "$stage" && python -m zipfile -c "$archive_win" "$name")
   rm -rf "$stage"
 
   stage="$(mktemp -d)"
