@@ -1,6 +1,6 @@
 # OxyCharacter roadmap
 
-**Last updated:** 2026-12-01 (embedded avatar sculpt extraction) · **Version:** 0.0.2-alpha
+**Last updated:** 2026-12-01 (static native avatar body extraction) · **Version:** 0.0.2-alpha
 
 Status of each milestone, what's left, and what comes next. Design and
 algorithms behind them are in [PLAN.md](PLAN.md); decisions in [adr/](adr/).
@@ -35,9 +35,9 @@ across projects with compatible rigs.
 
 The [interop spec](specs/cc-interop.md) tracks two paths. The Python adapter
 runs scripts that use its documented avatar and skeleton queries. The native
-header probe identifies the container. The experimental extractor opens one
-embedded sculpt surface as a mesh-only bundle. Rigged body and project
-import need verified records and a reference export.
+header probe identifies the container. The experimental extractors recover
+the body and embedded sculpt as separate static mesh bundles. Rigged avatar
+and project import need their own verified records.
 
 ## Done
 

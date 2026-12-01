@@ -179,17 +179,17 @@ oxy plugin assets/generated/makehuman.oxyb examples/plugins/crowd_export.py -- o
 The SDK (`python/oxycharacter`) is pure Python; plugins talk to OxyCharacter
 over their stdin/stdout, with no network involved.
 
-![The pointed-ears example plugin, run from the editor](docs/images/plugin-pointed-ears.png) This is OxyCharacter's own
-API: plugins made for other character creators don't run unchanged, but
-[docs/PLUGINS.md](docs/PLUGINS.md) has the API reference and a porting guide.
+![The pointed-ears example plugin, run from the editor](docs/images/plugin-pointed-ears.png)
 
-Use **Plugins → Run Character Creator Python…** for scripts that query the
-active avatar or its skeleton through the compatibility adapter. For native
-document research, `oxy inspect-cc` reports the header of a `.ccAvatar` or
-`.ccProject`. An experimental reader extracts the supported embedded sculpt cache with
-`oxy extract-cc-sculpt avatar.ccAvatar sculpt.oxyb`. Open it with
-`oxycharacter --bundle sculpt.oxyb`. See [interoperability](docs/specs/cc-interop.md).
+The [plugin guide](docs/PLUGINS.md) covers the OxyCharacter SDK and the
+optional Character Creator Python adapter. Use **Plugins → Run Character
+Creator Python…** for scripts that query the active avatar or skeleton.
 
+For supported native avatar files, `oxy extract-cc-body` saves the static
+body and `oxy extract-cc-sculpt` saves the embedded sculpt as separate
+`.oxyb` bundles. Open either with `oxycharacter --bundle PATH`.
+See the [interoperability spec](docs/specs/cc-interop.md) for the commands
+and supported layouts.
 
 ## Projects, undo and autosave
 
