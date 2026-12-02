@@ -3,6 +3,7 @@
 use bevy_egui::egui::{self, Key, Modifiers};
 
 use crate::{
+    bridge::BrushChannel,
     document::{After, PathDialog},
     editor::Editor,
     scene::Orbit,
@@ -27,7 +28,7 @@ enum Action {
     Save,
     Undo,
     Redo,
-    SendToOxyBrush,
+    SendToOxyBrush(BrushChannel),
     CaptureShape,
     SavePose,
     SavedPoses,
@@ -48,7 +49,14 @@ const COMMANDS: &[(&str, Action)] = &[
     ("Save project as…", Action::Dialog(PathDialog::SaveAs)),
     ("Undo", Action::Undo),
     ("Redo", Action::Redo),
-    ("Send to OxyBrush", Action::SendToOxyBrush),
+    (
+        "Send to OxyBrush",
+        Action::SendToOxyBrush(BrushChannel::Stable),
+    ),
+    (
+        "Send to OxyBrush Beta",
+        Action::SendToOxyBrush(BrushChannel::Beta),
+    ),
     ("Capture shape as morph…", Action::CaptureShape),
     (
         "Import OxyBrush file (.oxb)…",
@@ -90,7 +98,7 @@ impl Action {
             Self::Save => ed.save_or_ask(),
             Self::Undo => ed.undo(),
             Self::Redo => ed.redo(),
-            Self::SendToOxyBrush => ed.send_to_oxybrush(),
+            Self::SendToOxyBrush(channel) => ed.send_to_oxybrush(channel),
             Self::CaptureShape => {
                 state.name_dialog = Some(ui::NameDialog::new(ui::NameKind::Morph))
             }

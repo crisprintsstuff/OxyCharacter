@@ -3,7 +3,7 @@
 //! ```text
 //! oxycharacter [--bundle PATH] [--set id=value ...] [--select "Top/Sub"]
 //!              [--hover PARAM_ID] [--head] [--size WxH]
-//!              [--import-oxb FILE.oxb [--apply-import]] [--send-oxybrush]
+//!              [--import-oxb FILE.oxb [--apply-import]] [--send-oxybrush | --send-oxybrush-beta]
 //!              [--pose NAME] [--skeleton] [--pose-tab] [--export-tab] [--material-tab] [--wardrobe-tab]
 //!              [--face-tab] [--expression smile,mouth-open:0.4] [--gaze YAW,PITCH]
 //!              [--wear tee,pants,hair] [--iris NAME] [--open FILE.oxyc] [--run-plugin FILE.py]
@@ -39,6 +39,7 @@ use bevy::{
 };
 use bevy_egui::{EguiPlugin, EguiPrimaryContextPass};
 
+use bridge::BrushChannel;
 use document::PathDialog;
 use editor::Editor;
 use scene::{CharacterHeight, Orbit, ViewportRect};
@@ -56,7 +57,7 @@ struct Args {
     frames: u32,
     import_oxb: Option<PathBuf>,
     apply_import: bool,
-    send_oxybrush: bool,
+    send_oxybrush: Option<BrushChannel>,
     pose: Option<String>,
     skeleton: bool,
     pose_tab: bool,
@@ -108,7 +109,8 @@ fn parse_args() -> Result<Args, String> {
             "--frames" => a.frames = val()?.parse().map_err(|_| "bad frame count")?,
             "--import-oxb" => a.import_oxb = Some(val()?.into()),
             "--apply-import" => a.apply_import = true,
-            "--send-oxybrush" => a.send_oxybrush = true,
+            "--send-oxybrush" => a.send_oxybrush = Some(BrushChannel::Stable),
+            "--send-oxybrush-beta" => a.send_oxybrush = Some(BrushChannel::Beta),
             "--pose" => a.pose = Some(val()?),
             "--skeleton" => a.skeleton = true,
             "--pose-tab" => a.pose_tab = true,
@@ -352,16 +354,16 @@ fn main() -> ExitCode {
             }
         }
     }
-    if args.send_oxybrush {
+    if let Some(channel) = args.send_oxybrush {
         // Scripted runs never start other programs.
         editor.bridge.launch = false;
-        editor.send_to_oxybrush();
+        editor.send_to_oxybrush(channel);
         println!(
             "sent {}",
             editor
                 .bridge
                 .watched
-                .as_ref()
+                .last()
                 .map_or_else(String::new, |w| w.0.display().to_string())
         );
     }

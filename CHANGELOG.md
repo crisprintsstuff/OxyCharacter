@@ -11,6 +11,9 @@ development branch. Publishing a version is a git tag; see
   CLI exports accept `--gaze YAW,PITCH`.
 
 ### Added
+- **File → Send to OxyBrush Beta** opens a linked sculpting copy in the Beta
+  app. Use **Send back to OxyCharacter** in Brush to review morphs and
+  accessories in the sending document.
 - **Export → Current pose** captures the pose preset, joint edits and gaze.
   Rigged GLBs keep their rest bind. Static GLBs bake the pose into the
   geometry. The CLI accepts `--pose NAME` for built-in presets.

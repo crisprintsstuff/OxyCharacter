@@ -128,9 +128,13 @@ should report one MORPH and one ACCESSORY. Note that MCP `subdivide` is
 destructive (not subdivision levels), so such a body comes back as an accessory
 — that is correct behaviour.
 
-Live loop in the editor: run with `--send-oxybrush --frames 260 --screenshot …`
-and save over the sent file from another process; the import dialog should
-appear in the screenshot.
+In the desktop editor, choose **File → Send to OxyBrush Beta**. Sculpt the
+body or add a piece in Beta, then choose **File → Send back to OxyCharacter**.
+Check that the Character import dialog offers the sculpt as a morph and
+the added piece as an accessory. Apply the return and verify the Custom
+morph and Accessories shelf. For a scripted watch test, use
+`--send-oxybrush-beta --frames 260 --screenshot …` to create the link
+without launching the app, then save to the sent file from another process.
 
 ## 6. Release packages
 

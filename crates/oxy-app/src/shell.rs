@@ -13,6 +13,7 @@ use bevy::prelude::*;
 use bevy_egui::{egui, EguiContexts};
 use egui::{Color32, Margin, RichText, Stroke};
 
+use crate::bridge::BrushChannel;
 use crate::commands;
 use crate::document::{After, PathDialog};
 use crate::editor::Editor;
@@ -224,7 +225,7 @@ fn trailing_tools(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
         state.shelf_collapsed = !state.shelf_collapsed;
     }
     if theme::icon_button(ui, Icon::Send, "Send to OxyBrush", false, true).clicked() {
-        ed.send_to_oxybrush();
+        ed.send_to_oxybrush(BrushChannel::Stable);
     }
     if theme::icon_button(
         ui,
@@ -306,7 +307,10 @@ fn file_menu(ui: &mut egui::Ui, ed: &mut Editor) {
         }
         ui.separator();
         if ui.button("Send to OxyBrush").clicked() {
-            ed.send_to_oxybrush();
+            ed.send_to_oxybrush(BrushChannel::Stable);
+        }
+        if ui.button("Send to OxyBrush Beta").clicked() {
+            ed.send_to_oxybrush(BrushChannel::Beta);
         }
         if ui.button("Import OxyBrush file (.oxb)…").clicked() {
             ui::request_dialog(ed, PathDialog::ImportOxb);
@@ -653,11 +657,11 @@ fn status_bar(root: &mut egui::Ui, ed: &Editor, state: &UiState, height: f32, ti
         ed.active_targets,
         fps
     );
-    let linked = ed.bridge.watched.is_some();
-    let link_tip = if let Some((p, _)) = &ed.bridge.watched {
-        format!("Watching {} for OxyBrush saves", p.display())
-    } else {
-        "Not linked. File → Send to OxyBrush writes a project and watches it.".into()
+    let linked = !ed.bridge.watched.is_empty();
+    let link_tip = match ed.bridge.watched.as_slice() {
+        [] => "Choose a Send to OxyBrush command in the File menu to start a round trip.".into(),
+        [(path, _)] => format!("Watching {} for saves", path.display()),
+        files => format!("Watching {} projects for OxyBrush saves", files.len()),
     };
     egui::Panel::bottom("status")
         .show_separator_line(false)

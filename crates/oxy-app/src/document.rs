@@ -631,6 +631,8 @@ impl Editor {
     }
 
     fn finish_open(&mut self, path: Option<PathBuf>, notes: Vec<String>) {
+        self.bridge.watched.clear();
+        self.bridge.pending = None;
         let snap = self.snapshot();
         let s = self.session_mut();
         s.history.reset(snap.clone());

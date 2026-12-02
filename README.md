@@ -289,18 +289,25 @@ oxy export assets/generated/makehuman.oxyb hero.glb --accessory hat.obj
 OxyCharacter round-trips with [OxyBrush](https://github.com/crisprintsstuff/OxyBrush)
 through its native `.oxb` project files: no export/import dance, no shared code.
 
-1. **Send to OxyBrush** (top bar or File menu) writes the current character to
-   `user/oxybrush/character-<time>.oxb` and opens it in OxyBrush
-   (`$OXYBRUSH_BIN`, else `oxybrush` on `PATH`; if neither starts, open the file yourself).
-2. Sculpt the body, add new pieces (hats, hair, props…), and **save** (Ctrl+S).
-3. OxyCharacter notices the save and shows **Import from OxyBrush**:
+1. Choose **File → Send to OxyBrush Beta** to open the character in Beta.
+   **Send to OxyBrush** opens Stable. Each send creates its own project and
+   link file in `user/oxybrush/`.
+2. Sculpt the body or add pieces. In Brush, choose **File → Send back to
+   OxyCharacter** to return the edits. This also works after **Save As**.
+   Saving directly to the sent file triggers the same import.
+3. Keep the sending document open in OxyCharacter. When **Import from
+   OxyBrush** appears, review the returned items and apply them:
    - the reshaped **body becomes a morph slider** under *Custom › Sculpted*
      (saved to `user/morphs/` and reloaded on start; 🗑 deletes it);
    - **new pieces become accessories** (shelf → *Accessories*). A piece that
      sits on the body is fitted to later shape changes; one held away only
      follows the skeleton. Both export with the body.
 
-You can also import any `.oxb` with **Import .oxb** or by dropping it on the window.
+The bridge finds OxyStudio installs and conventional executables. Set
+`OXYBRUSH_BETA_BIN` or `OXYBRUSH_BIN` to launch a portable build. If the
+chosen app cannot start, the status bar shows the saved file path for
+manual open. To recover a transfer after switching documents, use
+**File → Import OxyBrush file (.oxb)** with the matching character open.
 
 How it works: OxyBrush re-sorts vertices when it loads a mesh, so OxyCharacter
 recovers the vertex correspondence from mesh connectivity (≈30–60 ms for the
@@ -313,7 +320,7 @@ morph; detail finer than the base mesh stays in OxyBrush for now. Remeshing or
 destructive subdivision changes the topology, so such a body can only come
 back as a separate mesh. See [ADR 0004](docs/adr/0004-oxybrush-bridge.md).
 
-The two shots below are from the earlier OxyBrush bridge session. OxyBrush is not in this environment, so they still show the window chrome from before the family restyle.
+These screenshots show the import review and the resulting morph and accessory.
 
 ![A sculpt coming back from OxyBrush](docs/images/oxybrush-live-loop.png)
 

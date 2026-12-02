@@ -52,3 +52,15 @@ meshes become accessories.
 - An optional OxyBrush-side improvement — a "Send to OxyCharacter" action, or
   preserving original vertex order — would make the loop one click shorter but
   is not required.
+
+## Stable and Beta targets
+
+OxyCharacter exposes a send command for each OxyBrush channel. Both pass the
+same native project and sidecar, so **Send back to OxyCharacter** works in
+either build. Resolve each channel's own executable or OxyStudio install.
+If the selected app cannot launch, keep the file available for manual open.
+
+Reserve a unique directory for each transfer. Watch the transfers that
+started in the active Character document and queue returned saves one at
+a time for review. Replacing the document clears its active watches. A user
+can reopen a returned file manually through **Import OxyBrush file**.
