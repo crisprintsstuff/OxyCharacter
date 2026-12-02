@@ -11,6 +11,9 @@ development branch. Publishing a version is a git tag; see
   CLI exports accept `--gaze YAW,PITCH`.
 
 ### Added
+- **Export → Current pose** captures the pose preset, joint edits and gaze.
+  Rigged GLBs keep their rest bind. Static GLBs bake the pose into the
+  geometry. The CLI accepts `--pose NAME` for built-in presets.
 - Search the Pose bone picker by name. Imported rigs show readable joint
   labels and support **Mirror pose**.
 - Open supported `.ccAvatar` bodies directly in Pose. Save the mesh, rig and

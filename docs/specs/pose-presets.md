@@ -24,3 +24,12 @@ Selecting a bone also highlights it in the viewport.
 **Mirror pose** swaps paired left and right rotations on the default rig
 and on supported imported avatar rigs. It reflects center joints in place
 and preserves unpaired side joints. The whole mirror is one undo step.
+
+## Exporting the current pose
+
+In **Export**, choose **Current pose** to include the current preset, local
+joint edits and gaze in a GLB. Fitted garments and hair follow the body.
+Loose accessories keep their scene placement. With a skeleton, the exported
+rig opens posed and retains its rest bind. Without a skeleton, the pose is
+baked into the geometry and any exported blendshapes. **Rest** and **T-pose**
+remain available for rigging and retargeting.

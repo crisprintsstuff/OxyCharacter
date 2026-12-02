@@ -1183,11 +1183,17 @@ mod tests {
         assert!(ed.pose_offsets.is_empty());
         ed.redo();
 
+        ed.export.use_current_pose = true;
         let path = dir.join("custom-pose.oxyc");
         assert!(ed.save_project(&path));
         ed.new_document();
         assert!(ed.pose_offsets.is_empty());
+        assert!(!ed.export.use_current_pose);
         assert!(ed.open_project(&path));
+        let export = ed.export_options();
+        assert!(export.use_current_pose);
+        assert_eq!(export.current_pose.preset, ed.pose);
+        assert_eq!(export.current_pose.offsets, ed.pose_offsets);
         assert_eq!(ed.pose_offsets["test-bone"], [0.0, 0.0, 90.0]);
         assert!(!ed.has_unsaved_changes());
 

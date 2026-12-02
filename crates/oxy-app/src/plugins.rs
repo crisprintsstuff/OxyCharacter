@@ -179,11 +179,7 @@ impl Host for EditorHost<'_> {
         self.ed.clothing_dirty = true;
     }
     fn export_options(&self) -> ExportOptions {
-        ExportOptions {
-            skin_color: self.ed.skin,
-            expression: self.ed.expression.clone(),
-            ..self.ed.export.clone()
-        }
+        self.ed.export_options()
     }
     fn export_glb(&mut self, path: &Path, options: &ExportOptions) -> Result<Value, String> {
         let (accessories, worn, hidden) = self.ed.clothing_export();

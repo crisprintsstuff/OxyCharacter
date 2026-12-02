@@ -1221,24 +1221,29 @@ pub(crate) fn pose_properties(ui: &mut egui::Ui, ed: &mut Editor, state: &mut Ui
         ed.commit_history_labelled("Mirror pose");
     }
     ui.label(
-        RichText::new("Joint rotations are saved in the project. Export uses its own bind pose.")
-            .size(11.0)
-            .color(TEXT_DIM),
+        RichText::new(
+            "Joint rotations are saved in the project. Use Current pose in Export to include them.",
+        )
+        .size(11.0)
+        .color(TEXT_DIM),
     );
 }
 
 pub(crate) fn export_summary(ui: &mut egui::Ui, ed: &Editor) {
     use oxy_io::export::BindPose;
     let e = &ed.export;
-    let bind = match e.bind_pose {
-        BindPose::Rest => "Rest (A-pose)",
-        BindPose::TPose => "T-pose",
+    let pose = if e.use_current_pose {
+        "Current pose"
+    } else if e.skeleton && e.bind_pose == BindPose::TPose {
+        "T-pose"
+    } else {
+        "Rest"
     };
     let on = |v: bool| if v { "on" } else { "off" };
     let accessories = ed.accessories.iter().filter(|a| a.visible).count();
     for line in [
         format!("Skeleton and weights: {}", on(e.skeleton)),
-        format!("Bind pose: {bind}"),
+        format!("Output pose: {pose}"),
         format!("Sculpts as blendshapes: {}", on(e.blendshapes)),
         format!("Baked textures: {}", on(e.textures)),
         format!("Texture size: {}", e.texture_size),
@@ -1260,17 +1265,40 @@ pub(crate) fn export_summary(ui: &mut egui::Ui, ed: &Editor) {
     );
 }
 
-pub(crate) fn export_controls(ui: &mut egui::Ui, ed: &mut Editor) {
+pub(crate) fn export_pose_controls(ui: &mut egui::Ui, ed: &mut Editor) {
     use oxy_io::export::BindPose;
+
     let export = &mut ed.export;
-    ui.checkbox(&mut export.skeleton, "Skeleton and skin weights");
-    ui.add_enabled_ui(export.skeleton, |ui| {
-        ui.horizontal(|ui| {
-            ui.label("Bind pose");
-            ui.selectable_value(&mut export.bind_pose, BindPose::Rest, "Rest (A-pose)");
-            ui.selectable_value(&mut export.bind_pose, BindPose::TPose, "T-pose");
-        });
-    });
+    let tpose = export.skeleton && export.bind_pose == BindPose::TPose;
+    ui.label(RichText::new("Output pose").size(11.5).color(TEXT_DIM));
+    if theme::chip(ui, "Rest", !export.use_current_pose && !tpose, true).clicked() {
+        export.bind_pose = BindPose::Rest;
+        export.use_current_pose = false;
+    }
+    let has_rig = ed.asset.rig.is_some();
+    if theme::chip(
+        ui,
+        "T-pose",
+        !export.use_current_pose && tpose,
+        export.skeleton && has_rig,
+    )
+    .clicked()
+    {
+        export.bind_pose = BindPose::TPose;
+        export.use_current_pose = false;
+    }
+    if theme::chip(ui, "Current pose", export.use_current_pose, has_rig)
+        .on_hover_text("Open in the viewport pose with a rest bind, or bake it when exporting without a skeleton.")
+        .clicked()
+    {
+        export.use_current_pose = true;
+    }
+}
+
+pub(crate) fn export_controls(ui: &mut egui::Ui, ed: &mut Editor) {
+    ui.checkbox(&mut ed.export.skeleton, "Skeleton and skin weights");
+    ui.horizontal_wrapped(|ui| export_pose_controls(ui, ed));
+    let export = &mut ed.export;
     ui.checkbox(&mut export.blendshapes, "Sculpted morphs as blendshapes").on_hover_text(
         "Off: sculpts are baked into the mesh. On: each sculpt becomes a named morph target at its current weight.",
     );

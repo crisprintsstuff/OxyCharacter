@@ -16,5 +16,5 @@ stays unchanged.
 ## Consequences
 
 A preset describes one pose for compatible rigs. Character proportions and
-other document properties stay editable independently. Export still uses
-the bind pose selected in the Export workspace.
+other document properties stay editable independently. The Export workspace
+can also capture the applied pose. See [ADR 0021](0021-current-pose-export.md).

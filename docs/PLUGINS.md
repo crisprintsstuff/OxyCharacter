@@ -90,7 +90,7 @@ reaches any method by name.
 | `app.measure()` | `body.measure` | `height, width, depth, min, max` |
 | `app.add_morph(label, positions=…)` or `(label, indices=…, deltas=…)`, `value=1.0` | `morph.add` | new slider under *Custom › Sculpted*, set to `value`; returns its id. The skeleton follows it |
 | `app.wardrobe()`, `app.wear("tee,pants:0.8,hair")`, `app.undress()` | `wardrobe.*` | built-in items; `id:tightness` |
-| `app.export_glb(path, **opts)` | `export.glb` | rigged glTF; options `tpose, blendshapes, textures, texture_size, eyes, skeleton, expressions` |
+| `app.export_glb(path, **opts)` | `export.glb` | glTF with the document’s export settings. Passing `tpose` explicitly selects Rest or T-pose. Other options are `blendshapes, textures, texture_size, eyes, skeleton, expressions`. |
 | `app.save_project(path)` | `project.save` | `.oxyc` (in the editor this is a normal save) |
 | `app.notify(text)` | `notify` | status bar in the editor; printed by the CLI |
 

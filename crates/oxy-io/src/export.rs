@@ -3,7 +3,7 @@
 //!
 //! Shared by the editor and the `oxy` CLI so both produce identical files.
 
-use std::io::Write;
+use std::{collections::BTreeMap, io::Write};
 
 use glam::{Mat4, Quat, Vec3};
 use oxy_fit::without_triangles;
@@ -28,12 +28,24 @@ pub enum BindPose {
     TPose,
 }
 
+/// Runtime input from a document or the CLI.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CurrentPose {
+    pub preset: usize,
+    pub offsets: BTreeMap<String, [f32; 3]>,
+}
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct ExportOptions {
     /// Include the skeleton and skin weights (when the asset has a rig).
     pub skeleton: bool,
     pub bind_pose: BindPose,
+    /// Open in the current pose with a rest bind, or bake it when exporting without a rig.
+    pub use_current_pose: bool,
+    /// Pose input comes from the caller. Projects store their pose separately.
+    #[serde(skip)]
+    pub current_pose: CurrentPose,
     /// Export sculpted (custom) morphs as blendshapes instead of baking them.
     pub blendshapes: bool,
     /// Bake and embed skin/eye textures (needs UVs in the asset).
@@ -59,6 +71,8 @@ impl Default for ExportOptions {
         Self {
             skeleton: true,
             bind_pose: BindPose::Rest,
+            use_current_pose: false,
+            current_pose: CurrentPose::default(),
             blendshapes: false,
             textures: true,
             texture_size: 2048,
@@ -232,13 +246,17 @@ pub fn character_glb(
         }
     }
     let ev = asset.evaluate_full(&base_params);
+    // Solve the exported pose on the shape seen in the editor, including
+    // sculpts whose deltas are carried as active blendshapes in the GLB.
+    let preview =
+        (opts.use_current_pose && !shapes.is_empty()).then(|| asset.evaluate_full(params));
+    let posed_shape = preview.as_ref().unwrap_or(&ev);
     let n = ev.body.len();
     let gaze = opts.expression.gaze;
-    // Static exports need skin weights while baking a non-neutral gaze.
     let rig = asset
         .rig
         .as_ref()
-        .filter(|_| opts.skeleton || gaze != [0.0; 2]);
+        .filter(|_| opts.skeleton || opts.use_current_pose || gaze != [0.0; 2]);
     let render = asset.render.as_ref();
     // Per base vertex data, gathered through the render mesh when there is one.
     let gather = |v: Vec<Vec3>| render.map_or_else(|| v.clone(), |r| r.gather(&v));
@@ -291,8 +309,14 @@ pub fn character_glb(
         .collect();
     // Facial expressions, carried onto this shape. The base stays neutral
     // when they are blendshapes; otherwise the current expression is baked.
-    let face = FaceShapes::new(asset, &ev.body);
+    let face = FaceShapes::new(asset, &posed_shape.body);
     let mut body_pos = ev.body.clone();
+    if let Some(preview) = &preview {
+        let floor_shift = preview.ground_offset - ev.ground_offset;
+        for point in &mut body_pos {
+            point.y += floor_shift;
+        }
+    }
     if !face.is_empty() {
         if opts.expressions {
             body_morphs.extend(
@@ -328,7 +352,7 @@ pub fn character_glb(
     let mut parts = vec![body];
 
     if opts.eyes {
-        for e in eyes(asset, &ev, &material.eyes) {
+        for e in eyes(asset, posed_shape, &material.eyes) {
             let skin = rig.zip(e.bone).map(|(_, b)| {
                 vec![
                     Influence {
@@ -374,7 +398,9 @@ pub fn character_glb(
                 ACCESSORY_CLAY
             },
             colors: accessory_colors(a),
-            skin: rig.map(|r| transfer_nearest(&ev.body, &r.skin, &a.positions)),
+            skin: rig
+                .filter(|_| !opts.use_current_pose)
+                .map(|r| transfer_nearest(&ev.body, &r.skin, &a.positions)),
             morphs: vec![],
             textures: MeshTextures::default(),
             alpha_mask: false,
@@ -432,8 +458,8 @@ pub fn character_glb(
 
     let mut skeleton = None;
     if let Some(rig) = rig {
-        let mut bind = rig.bind_matrices(&ev.joints);
-        if opts.skeleton && opts.bind_pose == BindPose::TPose {
+        let mut bind = rig.bind_matrices(&posed_shape.joints);
+        if opts.skeleton && !opts.use_current_pose && opts.bind_pose == BindPose::TPose {
             // Pose everything into the T-pose and make that the bind pose.
             let mut local =
                 pose::solve(rig, &bind, pose::preset("T-pose").expect("built-in preset"));
@@ -442,21 +468,32 @@ pub fn character_glb(
             bake_pose(&mut parts, &bind, &posed);
             bind = posed;
         }
-        let mut local = vec![Quat::IDENTITY; rig.bones.len()];
-        let gaze_pose =
-            apply_gaze(rig, &bind, &mut local, gaze).then(|| rig.pose_matrices(&bind, &local));
+        let mut local = if opts.use_current_pose {
+            let current = &opts.current_pose;
+            let preset = pose::PRESETS
+                .get(current.preset)
+                .unwrap_or(&pose::PRESETS[0]);
+            pose::solve_with_offsets(rig, &bind, preset, &current.offsets)
+        } else {
+            vec![Quat::IDENTITY; rig.bones.len()]
+        };
+        apply_gaze(rig, &bind, &mut local, gaze);
+        let initial_pose = local
+            .iter()
+            .any(|r| *r != Quat::IDENTITY)
+            .then(|| rig.pose_matrices(&bind, &local));
         if opts.skeleton {
             skeleton = Some(ExportSkeleton {
                 name: &rig.name,
                 joint_names: rig.bones.iter().map(|b| b.name.as_str()).collect(),
                 parents: rig.bones.iter().map(|b| b.parent).collect(),
-                local: rig.local_bind(gaze_pose.as_deref().unwrap_or(&bind)),
+                local: rig.local_bind(initial_pose.as_deref().unwrap_or(&bind)),
                 inverse_bind: bind
                     .iter()
                     .map(|m| Mat4::from(glam::Affine3A::from_mat4(*m).inverse()))
                     .collect(),
             });
-        } else if let Some(posed) = gaze_pose {
+        } else if let Some(posed) = initial_pose {
             bake_pose(&mut parts, &bind, &posed);
         }
     }

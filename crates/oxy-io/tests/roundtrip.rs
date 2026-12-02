@@ -942,3 +942,173 @@ fn glb_carries_preview_gaze_with_or_without_the_skeleton() {
         }
     }
 }
+
+#[test]
+fn current_pose_matches_a_baked_pose_and_keeps_the_shaped_rest_bind() {
+    use glam::Mat4;
+    use oxy_io::export::{character_glb, BindPose, CurrentPose, ExportOptions, WornMesh};
+    use oxy_io::oxybrush::{Accessory, CustomMorph};
+    use oxy_rig::{pose, Bone, Influence, Joint, Rig};
+
+    let skin = vec![Influence::from_pairs(vec![(0, 1.0)]); 3];
+    let bone = "upperarm01.R";
+    let mut asset = oxy_io::CharacterAsset {
+        meta: Default::default(),
+        mesh: oxy_mesh::MorphableMesh {
+            base: oxy_mesh::Mesh::new(vec![Vec3::ZERO, Vec3::Y, Vec3::X], vec![0, 1, 2]).unwrap(),
+            aux: vec![],
+            targets: vec![],
+        },
+        catalog: Default::default(),
+        rig: Some(Rig {
+            bones: vec![Bone {
+                name: bone.into(),
+                parent: None,
+                head: 0,
+                tail: 1,
+                roll_plane: None,
+            }],
+            joints: [("head", 0), ("tail", 1)]
+                .into_iter()
+                .map(|(name, vertex)| Joint {
+                    name: name.into(),
+                    anchor: vec![(vertex, 1.0)],
+                })
+                .collect(),
+            skin: skin.clone(),
+            ..Default::default()
+        }),
+        render: None,
+    };
+    let sculpt = asset.add_custom_morph(&CustomMorph {
+        id: "arm-shape".into(),
+        label: "Arm shape".into(),
+        indices: vec![0, 1],
+        deltas: vec![Vec3::NEG_Y * 0.2, Vec3::new(0.1, 0.2, 0.0)],
+        captured: None,
+    });
+    let mut params = asset.catalog.defaults();
+    params.insert(sculpt, 0.75);
+    let garment = WornMesh {
+        name: "garment".into(),
+        positions: vec![Vec3::Z, Vec3::Y + Vec3::Z, Vec3::X + Vec3::Z],
+        indices: vec![0, 1, 2],
+        uvs: vec![],
+        skin: Some(skin),
+        base_color: [0.5; 4],
+        hair: false,
+        double_sided: false,
+    };
+    let prop = Accessory {
+        name: "prop".into(),
+        positions: vec![Vec3::X * 3.0, Vec3::X * 4.0, Vec3::X * 3.0 + Vec3::Y],
+        triangles: vec![[0, 1, 2]],
+        color: vec![],
+    };
+    let current = CurrentPose {
+        preset: pose::PRESETS.iter().position(|p| p.name == "Wave").unwrap(),
+        offsets: [(bone.to_owned(), [0.0, 30.0, 18.0])].into(),
+    };
+    let shape = asset.evaluate_full(&params);
+    let rig = asset.rig.as_ref().unwrap();
+    let bind = rig.bind_matrices(&shape.joints);
+    let preset = &pose::PRESETS[current.preset];
+    let local = pose::solve_with_offsets(rig, &bind, preset, &current.offsets);
+    let expected = rig.pose_matrices(&bind, &local)[0];
+    assert!(!expected.abs_diff_eq(bind[0], 1e-4));
+    assert!(!expected.abs_diff_eq(
+        rig.pose_matrices(&bind, &pose::solve(rig, &bind, preset))[0],
+        1e-4
+    ));
+    let export = |skeleton| {
+        let opts = ExportOptions {
+            skeleton,
+            bind_pose: BindPose::TPose,
+            use_current_pose: true,
+            current_pose: current.clone(),
+            textures: false,
+            eyes: false,
+            blendshapes: true,
+            ..Default::default()
+        };
+        let mut bytes = Vec::new();
+        character_glb(
+            &asset,
+            &params,
+            std::slice::from_ref(&prop),
+            &Default::default(),
+            &opts,
+            std::slice::from_ref(&garment),
+            &[],
+            &mut bytes,
+        )
+        .unwrap();
+        gltf::import_slice(&bytes).expect("valid GLB")
+    };
+    let (doc, buffers, _) = export(true);
+    let (baked, baked_buffers, _) = export(false);
+    let skin = doc.skins().next().unwrap();
+    let inverse = skin
+        .reader(|b| Some(&buffers[b.index()]))
+        .read_inverse_bind_matrices()
+        .unwrap()
+        .next()
+        .unwrap();
+    let inverse = Mat4::from_cols_array_2d(&inverse);
+    assert!((bind[0] * inverse).abs_diff_eq(Mat4::IDENTITY, 1e-5));
+    let joint = skin.joints().next().unwrap();
+    let initial = Mat4::from_cols_array_2d(&joint.transform().matrix());
+    assert!(initial.abs_diff_eq(expected, 1e-5));
+    assert_eq!(baked.skins().count(), 0);
+    assert!(doc
+        .nodes()
+        .find(|n| n.name() == Some("prop"))
+        .unwrap()
+        .skin()
+        .is_none());
+
+    let positions = |doc: &gltf::Document, buffers: &[gltf::buffer::Data], name: &str| {
+        let mesh = doc.meshes().find(|m| m.name() == Some(name)).unwrap();
+        let prim = mesh.primitives().next().unwrap();
+        let reader = prim.reader(|b| Some(&buffers[b.index()]));
+        let mut points: Vec<_> = reader
+            .read_positions()
+            .unwrap()
+            .map(Vec3::from_array)
+            .collect();
+        if let Some(weights) = mesh.weights() {
+            for ((deltas, _, _), &weight) in reader.read_morph_targets().zip(weights) {
+                for (point, delta) in points.iter_mut().zip(deltas.unwrap()) {
+                    *point += Vec3::from_array(delta) * weight;
+                }
+            }
+        }
+        points
+    };
+    let deform = expected * bind[0].inverse();
+    for (name, posed, rest) in [
+        ("body", deform, &shape.body),
+        ("garment", deform, &garment.positions),
+        ("prop", Mat4::IDENTITY, &prop.positions),
+    ] {
+        let transform = if name == "prop" {
+            Mat4::IDENTITY
+        } else {
+            initial * inverse
+        };
+        let skinned = positions(&doc, &buffers, name);
+        let static_mesh = positions(&baked, &baked_buffers, name);
+        assert_eq!(skinned.len(), rest.len());
+        assert_eq!(static_mesh.len(), rest.len());
+        for ((skinned, baked), &rest) in skinned.iter().zip(&static_mesh).zip(rest) {
+            let wanted = posed.transform_point3(rest);
+            assert!(
+                transform
+                    .transform_point3(*skinned)
+                    .abs_diff_eq(wanted, 1e-5),
+                "{name}"
+            );
+            assert!(baked.abs_diff_eq(wanted, 1e-5), "{name}");
+        }
+    }
+}

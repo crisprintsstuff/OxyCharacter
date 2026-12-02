@@ -40,6 +40,7 @@ B=./target/release/oxycharacter
 $B --screenshot full.png --frames 40
 $B --select Head/Nose --hover nose/nose-scale-horiz-decr-incr --head --screenshot nose.png
 $B --pose-tab --pose wave --skeleton --screenshot pose.png
+$B --export-tab --pose wave --screenshot export.png
 $B --wardrobe-tab --wear tee,pants,hair --screenshot wardrobe.png
 $B --pose wave --wear tee,pants,hair --screenshot wardrobe-pose.png
 $B --face-tab --head --expression surprise --gaze 20,5 --screenshot face.png --frames 60
@@ -69,8 +70,10 @@ cargo run --release -p oxy-cli -- wardrobe assets/generated/makehuman.oxyb
 cargo run --release -p oxy-cli -- export assets/generated/makehuman.oxyb /tmp/dressed.glb --wear tee,pants,hair --texture-size 256
 cargo run --release -p oxy-cli -- export assets/generated/makehuman.oxyb /tmp/face.glb --tpose --expression smile --no-textures
 cargo run --release -p oxy-cli -- export assets/generated/makehuman.oxyb /tmp/gaze.glb --gaze 20,5
+cargo run --release -p oxy-cli -- export assets/generated/makehuman.oxyb /tmp/wave.glb --pose Wave --wear tee
+cargo run --release -p oxy-cli -- export assets/generated/makehuman.oxyb /tmp/wave-static.glb --pose Wave --wear tee --no-skeleton
 cd tools/validate-gltf && npm install
-node validate.mjs /tmp/rest.glb /tmp/tpose.glb /tmp/face.glb /tmp/gaze.glb  # must be 0 errors, 0 warnings
+node validate.mjs /tmp/rest.glb /tmp/tpose.glb /tmp/face.glb /tmp/gaze.glb /tmp/wave.glb /tmp/wave-static.glb  # must be 0 errors, 0 warnings
 cp /tmp/rest.glb . && node threejs-shot.cjs "rest.glb,rest.glb:bend" /tmp/three.png
 ```
 

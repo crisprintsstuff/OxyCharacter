@@ -256,11 +256,13 @@ back from OxyBrush.
   rotations left to right on the default rig and supported imported avatars.
   Offsets layer over the selected preset, support undo and redo, and are saved
   with the project. Use **Reset bone** or **Reset all rotations** to remove
-  offsets. **Export** mode has its own bind-pose setting.
-- **Export (.glb)**: skeleton + skin weights (4 per vertex), bind pose
-  *Rest* or *T-pose*, sculpted morphs baked or as named **blendshapes**,
-  clothing and hair fitted to the body, accessories skinned with the
-  skeleton (fitted pieces follow the body; props use the nearest vertex).
+  offsets.
+- **Export (.glb)**: choose **Rest**, **T-pose**, or **Current pose**. Current
+  pose captures your joint edits and gaze and moves fitted clothing and hair
+  with the character. Loose accessories keep their placement in this mode.
+  Leave **Skeleton and skin weights** on for an editable rig with a rest bind,
+  or turn it off for a static posed mesh. Sculpts can be baked or exported as
+  named **blendshapes**. The CLI can export a preset with `oxy export ... --pose Wave`.
 
 ![Wave pose with the skeleton overlay](docs/images/pose-wave-skeleton.png)
 
