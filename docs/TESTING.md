@@ -142,7 +142,9 @@ without launching the app, then save to the sent file from another process.
 maintainer publishes a GitHub Release. A manual run uploads the packages to
 Actions for verification. The Linux job extracts the tar.gz
 and the AppImage and runs `oxy info` from another directory, then launches the
-editor under Xvfb for a screenshot. The Windows job checks that the editor
+editor under Xvfb for a screenshot. A separate job builds and installs the Flatpak
+from the verified Linux archive and runs `flatpak run --command=oxy
+io.github.crisprintsstuff.OxyCharacter info makehuman.oxyb`. The Windows job checks that the editor
 uses the Windows GUI subsystem and that `oxy.exe` keeps the console subsystem
 in both packages. It also silent-installs, checks the shortcuts, runs
 `oxy info`, and uninstalls. The macOS job

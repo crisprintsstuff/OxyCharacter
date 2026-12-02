@@ -20,7 +20,7 @@ supported avatar import, and the OxyBrush Beta round trip.
 |---|---|
 | Windows x86_64 | Setup executable or portable ZIP |
 | macOS, Apple Silicon and Intel | Universal DMG |
-| Linux x86_64 | AppImage or portable tar.gz |
+| Linux x86_64 | Flatpak, AppImage or portable tar.gz |
 
 Each package includes the editor, the `oxy` command-line tool, the CC0
 character bundle and licence files. Use `SHA256SUMS.txt` on the release to
@@ -34,9 +34,17 @@ verify the downloads.
 xattr -dr com.apple.quarantine /Applications/OxyCharacter.app
 ```
 
-**Linux.** Extract the tar.gz and run `./oxycharacter`. The archive is portable (`user/` beside the binaries). The AppImage launches the editor; `./OxyCharacter-v0.0.2-alpha-linux-x86_64.AppImage oxy info makehuman.oxyb` runs the CLI. The AppImage stores projects under `$XDG_DATA_HOME/oxycharacter` or `~/.local/share/oxycharacter`.
+**Linux Flatpak.** Install with
+`flatpak install --user OxyCharacter-v0.0.2-alpha-linux-x86_64.flatpak`.
+Launch OxyCharacter from your application menu or run
+`flatpak run io.github.crisprintsstuff.OxyCharacter`. The Flatpak stores its data under
+`~/.var/app/io.github.crisprintsstuff.OxyCharacter/data/oxycharacter`.
+Use a native install for direct OxyBrush launching, or open the linked
+project from the Flatpak data folder manually in native OxyBrush.
 
-You need a Vulkan driver. The v0.0.2-alpha Linux packages need glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 and later). The packages were built on GitHub-hosted runners and the Linux editor was smoked under lavapipe; a Windows or macOS desktop GPU has not been tried.
+**Linux portable.** Extract the tar.gz and run `./oxycharacter`. The archive is portable (`user/` beside the binaries). The AppImage launches the editor; `./OxyCharacter-v0.0.2-alpha-linux-x86_64.AppImage oxy info makehuman.oxyb` runs the CLI. The AppImage stores projects under `$XDG_DATA_HOME/oxycharacter` or `~/.local/share/oxycharacter`.
+
+You need a Vulkan driver. The v0.0.2-alpha tar.gz and AppImage need glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 and later). The packages were built on GitHub-hosted runners and the Linux editor was smoked under lavapipe; a Windows or macOS desktop GPU has not been tried.
 
 ## Quick start
 

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.crisprintsstuff.OxyCharacter</id>
+  <name>OxyCharacter</name>
+  <summary>Parametric 3D character creator</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <developer id="io.github.crisprintsstuff">
+    <name>OxyCharacter contributors</name>
+  </developer>
+  <launchable type="desktop-id">io.github.crisprintsstuff.OxyCharacter.desktop</launchable>
+  <description>
+    <p>Shape a character with morph sliders, pose the fitted skeleton, dress it, and export a rigged glTF model. The package includes the starter character bundle and command-line tools.</p>
+  </description>
+  <url type="homepage">https://github.com/crisprintsstuff/OxyCharacter</url>
+  <url type="bugtracker">https://github.com/crisprintsstuff/OxyCharacter/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.0.2~alpha" date="2026-12-02" type="development">
+      <description>
+        <p>Adds a sandboxed Flatpak with the editor, CLI, starter character, and example plugins.</p>
+      </description>
+    </release>
+  </releases>
+</component>
