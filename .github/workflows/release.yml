@@ -232,9 +232,48 @@ jobs:
           path: /tmp/oxy-release-smoke.png
           if-no-files-found: error
 
+  flatpak:
+    needs: [version, package]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: oxycharacter-linux
+          path: dist
+      - name: Build and smoke-test the Flatpak
+        env:
+          RELEASE_TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder appstream desktop-file-utils
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          app_id=io.github.crisprintsstuff.OxyCharacter
+          manifest_dir=tools/release/flatpak
+          desktop-file-validate "$manifest_dir/$app_id.desktop"
+          appstreamcli validate --no-net "$manifest_dir/$app_id.metainfo.xml"
+          package="dist/OxyCharacter-$RELEASE_TAG-linux-x86_64"
+          mkdir -p dist/flatpak-source
+          tar -xzf "$package.tar.gz" -C dist/flatpak-source --strip-components=1
+          flatpak-builder --user --install-deps-from=flathub --force-clean --disable-rofiles-fuse \
+            --default-branch=stable --repo=flatpak-repo flatpak-build "$manifest_dir/$app_id.yml"
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            flatpak-repo "$package.flatpak" "$app_id" stable
+          flatpak install --user -y --noninteractive "$package.flatpak"
+          flatpak info --user "$app_id"
+          flatpak run --user --command=oxy "$app_id" info makehuman.oxyb | tee flatpak-info.txt
+          grep -q vertices flatpak-info.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oxycharacter-flatpak
+          if-no-files-found: error
+          path: dist/*.flatpak
+
   checksums:
     name: Checksums
-    needs: [version, package]
+    needs: [version, package, flatpak]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -255,6 +294,7 @@ jobs:
           ls -lh
           test -f "$(echo OxyCharacter-*-linux-x86_64.tar.gz)"
           test -f "$(echo OxyCharacter-*-linux-x86_64.AppImage)"
+          test -f "$(echo OxyCharacter-*-linux-x86_64.flatpak)"
           test -f "$(echo OxyCharacter-*-windows-x86_64.zip)"
           test -f "$(echo OxyCharacter-*-windows-x86_64-setup.exe)"
           test -f "$(echo OxyCharacter-*-macos-universal.dmg)"

@@ -57,7 +57,9 @@ Actions builds the same packages and uploads them to the workflow run.
 3. Write `docs/release-notes/vX.Y.Z.md`. The workflow uses that file, named
    exactly like the tag, as the GitHub Release body. Include download and
    install steps and the hero screenshot.
-4. Update [docs/ROADMAP.md](docs/ROADMAP.md) (version and "Last updated").
+4. Update the version and "Last updated" in [docs/ROADMAP.md](docs/ROADMAP.md)
+   and the Flatpak release entry in
+   [AppStream metadata](tools/release/flatpak/io.github.crisprintsstuff.OxyCharacter.metainfo.xml).
 5. Run the **Release** workflow manually on the PR branch to verify packaging.
 6. Merge the PR to `main`.
 7. In GitHub Releases, select or create the matching `v<version>` tag on the
