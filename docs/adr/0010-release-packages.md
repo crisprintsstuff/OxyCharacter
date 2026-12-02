@@ -51,9 +51,10 @@ from the repository root.
   - Otherwise the platform data directory: `%APPDATA%\OxyCharacter`,
     `~/Library/Application Support/OxyCharacter`, or
     `$XDG_DATA_HOME/oxycharacter` (`~/.local/share/oxycharacter`).
-- **What a tag publishes.** `.github/workflows/release.yml` runs on `v*` and
-  on `workflow_dispatch`. Only a tag push creates the GitHub Release.
-  `workflow_dispatch` uploads the same artifacts to the Actions run.
+- **Publishing and packaging.** A maintainer publishes the GitHub Release
+  with the matching `v<version>` tag on `main`. The release workflow checks
+  the tag against the workspace version and attaches the tested downloads
+  and notes to the release. Manual runs upload packages to the Actions run.
   Windows: an Inno Setup per-user installer (Start Menu group and
   uninstaller) and a portable zip. macOS: one universal disk image (arm64 and
   x86_64). Linux: a tar.gz and an AppImage. `SHA256SUMS.txt` covers the

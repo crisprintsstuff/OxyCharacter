@@ -138,8 +138,9 @@ without launching the app, then save to the sent file from another process.
 
 ## 6. Release packages
 
-`.github/workflows/release.yml` builds the archives. A manual
-`workflow_dispatch` run does not publish. The Linux job extracts the tar.gz
+`.github/workflows/release.yml` builds and attaches the archives after a
+maintainer publishes a GitHub Release. A manual run uploads the packages to
+Actions for verification. The Linux job extracts the tar.gz
 and the AppImage and runs `oxy info` from another directory, then launches the
 editor under Xvfb for a screenshot. The Windows job checks that the editor
 uses the Windows GUI subsystem and that `oxy.exe` keeps the console subsystem
