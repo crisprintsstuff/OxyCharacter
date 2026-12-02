@@ -1,6 +1,6 @@
 # OxyCharacter roadmap
 
-**Last updated:** 2026-12-02 (OxyBrush Beta round trip, current-pose GLB export, GLB eye gaze, searchable bones and imported pose mirroring) · **Version:** 0.0.2-alpha
+**Last updated:** 2026-12-02 (v0.0.2-alpha release preparation and Windows editor launch fix) · **Version:** 0.0.2-alpha
 
 Status of each milestone, what's left, and what comes next. Design and
 algorithms behind them are in [PLAN.md](PLAN.md); decisions in [adr/](adr/).

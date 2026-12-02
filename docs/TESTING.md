@@ -141,8 +141,10 @@ without launching the app, then save to the sent file from another process.
 `.github/workflows/release.yml` builds the archives. A manual
 `workflow_dispatch` run does not publish. The Linux job extracts the tar.gz
 and the AppImage and runs `oxy info` from another directory, then launches the
-editor under Xvfb for a screenshot. The Windows job silent-installs, checks
-the Start Menu shortcuts, runs `oxy info`, and uninstalls. The macOS job
+editor under Xvfb for a screenshot. The Windows job checks that the editor
+uses the Windows GUI subsystem and that `oxy.exe` keeps the console subsystem
+in both packages. It also silent-installs, checks the shortcuts, runs
+`oxy info`, and uninstalls. The macOS job
 mounts the disk image, checks both architectures, and runs `oxy info` from
 `Contents/MacOS`. That is not a substitute for opening the GUI on a Windows
 or macOS desktop.

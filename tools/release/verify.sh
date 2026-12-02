@@ -44,6 +44,35 @@ info_from() {
   rm -rf "$work"
 }
 
+verify_windows_subsystems() {
+  python - "$(cygpath -w "$1")" <<'PYTHON'
+import sys
+from pathlib import Path
+
+# PE subsystem 2 is Windows GUI and 3 is Windows Console.
+for name, expected in (("oxycharacter.exe", 2), ("oxy.exe", 3)):
+    path = Path(sys.argv[1]) / name
+    with path.open("rb") as executable:
+        if executable.read(2) != b"MZ":
+            sys.exit(f"{path}: missing DOS header")
+        executable.seek(0x3c)
+        pe_offset = int.from_bytes(executable.read(4), "little")
+        executable.seek(pe_offset)
+        if executable.read(4) != b"PE\0\0":
+            sys.exit(f"{path}: missing PE signature")
+
+        optional_header = pe_offset + 24
+        executable.seek(optional_header)
+        if int.from_bytes(executable.read(2), "little") not in (0x10b, 0x20b):
+            sys.exit(f"{path}: missing PE optional header")
+        executable.seek(optional_header + 68)
+        subsystem = int.from_bytes(executable.read(2), "little")
+        if subsystem != expected:
+            sys.exit(f"{path}: PE subsystem {subsystem}, expected {expected}")
+        print(f"{path}: PE subsystem {subsystem}")
+PYTHON
+}
+
 case "$PLATFORM" in
   linux)
     tarball="$(abs_path "$(echo "$OUT"/OxyCharacter-*-linux-x86_64.tar.gz)")"
@@ -147,6 +176,7 @@ with ZipFile(sys.argv[1]) as archive:
     extracted="$(mktemp -d)"
     python -m zipfile -e "$zip_win" "$(cygpath -w "$extracted")"
     root="$(echo "$extracted"/OxyCharacter-*)"
+    verify_windows_subsystems "$root"
     info_from "$root/oxy.exe"
 
     # Silent per-user install with the optional desktop shortcut enabled.
@@ -161,6 +191,7 @@ with ZipFile(sys.argv[1]) as archive:
     [[ -f "$dest/oxycharacter.exe" && -f "$dest/oxy.exe" && -f "$dest/makehuman.oxyb" ]] \
       || fail "installer did not lay down the editor, CLI and bundle"
     [[ ! -f "$dest/portable" ]] || fail "the installed copy must not carry the portable marker"
+    verify_windows_subsystems "$dest"
     info_from "$dest/oxy.exe"
     start_menu="$(cygpath "$APPDATA")/Microsoft/Windows/Start Menu/Programs/OxyCharacter"
     [[ -f "$start_menu/OxyCharacter.lnk" ]] || fail "Start Menu shortcut was not created ($start_menu)"
