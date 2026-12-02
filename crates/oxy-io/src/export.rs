@@ -5,13 +5,13 @@
 
 use std::io::Write;
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use oxy_fit::without_triangles;
 use oxy_material::hair::strand_textures;
 use oxy_morph::Params;
 use oxy_rig::{pose, skin_with, transfer_nearest, Influence};
 
-use crate::expression::{Expression, FaceShapes, PRESETS, VISEMES};
+use crate::expression::{apply_gaze, Expression, FaceShapes, PRESETS, VISEMES};
 use crate::gltf::{
     write_glb_scene, ExportImage, ExportMesh, ExportMorph, ExportSkeleton, MeshTextures,
 };
@@ -127,6 +127,35 @@ struct Part {
     anisotropy: Option<f32>,
 }
 
+// Move each weighted part and its morph targets into the same new pose.
+fn bake_pose(parts: &mut [Part], bind: &[Mat4], posed: &[Mat4]) {
+    let matrices: Vec<_> = posed
+        .iter()
+        .zip(bind)
+        .map(|(p, b)| *p * b.inverse())
+        .collect();
+    for part in parts {
+        let Some(skin) = &part.skin else { continue };
+        let (positions, normals) = skin_with(skin, &part.positions, &part.normals, &matrices);
+        for (_, deltas, _) in &mut part.morphs {
+            let moved: Vec<_> = part
+                .positions
+                .iter()
+                .zip(deltas.iter())
+                .map(|(p, d)| *p + *d)
+                .collect();
+            let (posed_morph, _) = skin_with(skin, &moved, &part.normals, &matrices);
+            *deltas = posed_morph
+                .iter()
+                .zip(&positions)
+                .map(|(p, b)| *p - *b)
+                .collect();
+        }
+        part.positions = positions;
+        part.normals = normals;
+    }
+}
+
 /// Named expression blendshapes on the base body: every unit (`expr.<id>`,
 /// at its current weight), then presets (`face.<id>`) and visemes
 /// (`viseme.<id>`) at weight 0.
@@ -204,7 +233,12 @@ pub fn character_glb(
     }
     let ev = asset.evaluate_full(&base_params);
     let n = ev.body.len();
-    let rig = asset.rig.as_ref().filter(|_| opts.skeleton);
+    let gaze = opts.expression.gaze;
+    // Static exports need skin weights while baking a non-neutral gaze.
+    let rig = asset
+        .rig
+        .as_ref()
+        .filter(|_| opts.skeleton || gaze != [0.0; 2]);
     let render = asset.render.as_ref();
     // Per base vertex data, gathered through the render mesh when there is one.
     let gather = |v: Vec<Vec3>| render.map_or_else(|| v.clone(), |r| r.gather(&v));
@@ -399,45 +433,32 @@ pub fn character_glb(
     let mut skeleton = None;
     if let Some(rig) = rig {
         let mut bind = rig.bind_matrices(&ev.joints);
-        if opts.bind_pose == BindPose::TPose {
+        if opts.skeleton && opts.bind_pose == BindPose::TPose {
             // Pose everything into the T-pose and make that the bind pose.
             let mut local =
                 pose::solve(rig, &bind, pose::preset("T-pose").expect("built-in preset"));
             pose::follow_arm_elevation(rig, &bind, &mut local, |_| false);
             let posed = rig.pose_matrices(&bind, &local);
-            let mats: Vec<Mat4> = posed
-                .iter()
-                .zip(&bind)
-                .map(|(p, b)| *p * b.inverse())
-                .collect();
-            for part in &mut parts {
-                let skin = part.skin.as_ref().expect("skinned");
-                let (p, nrm) = skin_with(skin, &part.positions, &part.normals, &mats);
-                for (_, deltas, _) in &mut part.morphs {
-                    let moved: Vec<Vec3> = part
-                        .positions
-                        .iter()
-                        .zip(deltas.iter())
-                        .map(|(a, d)| *a + *d)
-                        .collect();
-                    let (pm, _) = skin_with(skin, &moved, &part.normals, &mats);
-                    *deltas = pm.iter().zip(&p).map(|(a, b)| *a - *b).collect();
-                }
-                part.positions = p;
-                part.normals = nrm;
-            }
+            bake_pose(&mut parts, &bind, &posed);
             bind = posed;
         }
-        skeleton = Some(ExportSkeleton {
-            name: &rig.name,
-            joint_names: rig.bones.iter().map(|b| b.name.as_str()).collect(),
-            parents: rig.bones.iter().map(|b| b.parent).collect(),
-            local: rig.local_bind(&bind),
-            inverse_bind: bind
-                .iter()
-                .map(|m| Mat4::from(glam::Affine3A::from_mat4(*m).inverse()))
-                .collect(),
-        });
+        let mut local = vec![Quat::IDENTITY; rig.bones.len()];
+        let gaze_pose =
+            apply_gaze(rig, &bind, &mut local, gaze).then(|| rig.pose_matrices(&bind, &local));
+        if opts.skeleton {
+            skeleton = Some(ExportSkeleton {
+                name: &rig.name,
+                joint_names: rig.bones.iter().map(|b| b.name.as_str()).collect(),
+                parents: rig.bones.iter().map(|b| b.parent).collect(),
+                local: rig.local_bind(gaze_pose.as_deref().unwrap_or(&bind)),
+                inverse_bind: bind
+                    .iter()
+                    .map(|m| Mat4::from(glam::Affine3A::from_mat4(*m).inverse()))
+                    .collect(),
+            });
+        } else if let Some(posed) = gaze_pose {
+            bake_pose(&mut parts, &bind, &posed);
+        }
     }
 
     let meshes: Vec<ExportMesh> = parts

@@ -68,8 +68,9 @@ cargo run --release -p oxy-cli -- export assets/generated/makehuman.oxyb /tmp/tp
 cargo run --release -p oxy-cli -- wardrobe assets/generated/makehuman.oxyb
 cargo run --release -p oxy-cli -- export assets/generated/makehuman.oxyb /tmp/dressed.glb --wear tee,pants,hair --texture-size 256
 cargo run --release -p oxy-cli -- export assets/generated/makehuman.oxyb /tmp/face.glb --tpose --expression smile --no-textures
+cargo run --release -p oxy-cli -- export assets/generated/makehuman.oxyb /tmp/gaze.glb --gaze 20,5
 cd tools/validate-gltf && npm install
-node validate.mjs /tmp/rest.glb /tmp/tpose.glb /tmp/face.glb  # must be 0 errors, 0 warnings
+node validate.mjs /tmp/rest.glb /tmp/tpose.glb /tmp/face.glb /tmp/gaze.glb  # must be 0 errors, 0 warnings
 cp /tmp/rest.glb . && node threejs-shot.cjs "rest.glb,rest.glb:bend" /tmp/three.png
 ```
 

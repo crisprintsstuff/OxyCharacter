@@ -6,6 +6,10 @@ development branch. Publishing a version is a git tag; see
 
 ## [Unreleased]
 
+### Fixed
+- GLB export carries the Face workspace's eye gaze with or without a skeleton.
+  CLI exports accept `--gaze YAW,PITCH`.
+
 ### Added
 - Search the Pose bone picker by name. Imported rigs show readable joint
   labels and support **Mirror pose**.

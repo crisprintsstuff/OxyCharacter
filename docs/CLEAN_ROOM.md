@@ -66,4 +66,6 @@ Process:
 | 2026-12-01 | [base64](https://crates.io/crates/base64) | MIT OR Apache-2.0 | Embed an existing bundle in project JSON | Reuses the dependency version already locked by the editor. |
 | 2026-12-01 | Maintainer-supplied `.ccAvatar`, Reallusion [content spec](https://wiki.reallusion.com/Content_Dev:CC_Content_Spec) and [CC3 Base+ mesh counts](https://manual.reallusion.com/Character-Creator-5/Content/ENU/5.0/05-Character/CC3-Plus-Characters.htm) | Local interoperability fixture and public documentation | Identify the native header, recover the embedded sculpt, match the named body to its geometry cache and recover its linked skin and bone hierarchy | Inspected the supplied file directly. Tests synthesize their geometry and byte records. |
 
+| 2026-12-02 | Blender 4.3.2 glTF importer | GPL program run as an external test tool | Verify that initial eye rotations match baked gaze | Compared evaluated eye mesh positions for rigged Rest, rigged T-pose, and static GLB exports. No Blender source used. |
+
 Add new rows at the bottom.

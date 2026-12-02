@@ -477,8 +477,45 @@ impl FaceShapes {
     }
 }
 
-/// Local rotation for an eye bone looking along `gaze` (degrees), as a
-/// world-space rotation (the character faces +Z, its left is +X, Y up).
+/// Apply the Face workspace gaze to supported eye bones above an existing pose.
+/// Returns whether the pose was modified.
+pub fn apply_gaze(
+    rig: &oxy_rig::Rig,
+    bind: &[glam::Mat4],
+    local: &mut [glam::Quat],
+    gaze: [f32; 2],
+) -> bool {
+    if is_zero2(&gaze) {
+        return false;
+    }
+    let rotation = gaze_rotation(gaze);
+    let mut applied = false;
+    for name in ["eye.L", "eye.R"] {
+        if let Some(bone) = rig.bone_index(name) {
+            rig.turn_world(bind, local, bone, rotation);
+            applied = true;
+        }
+    }
+    applied
+}
+
+/// Parse a yaw and pitch pair in degrees.
+pub fn parse_gaze(value: &str) -> Result<[f32; 2], &'static str> {
+    let (yaw, pitch) = value
+        .split_once(',')
+        .ok_or("--gaze expects YAW,PITCH in degrees")?;
+    let number = |s: &str| {
+        s.trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .ok_or("--gaze expects finite numbers")
+    };
+    Ok([number(yaw)?, number(pitch)?])
+}
+
+/// World-space eye rotation for `gaze` in degrees. The character faces +Z,
+/// with +X to its left and +Y up.
 pub fn gaze_rotation(gaze: [f32; 2]) -> glam::Quat {
     let [yaw, pitch] = gaze.map(f32::to_radians);
     glam::Quat::from_rotation_y(yaw) * glam::Quat::from_rotation_x(-pitch)

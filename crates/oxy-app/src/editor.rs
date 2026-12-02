@@ -275,15 +275,7 @@ impl Editor {
         oxy_rig::pose::follow_arm_elevation(rig, &bind, &mut local, |bone| {
             self.pose_offsets.contains_key(bone)
         });
-        let gaze = self.expression.gaze;
-        if gaze != [0.0, 0.0] {
-            let q = oxy_io::expression::gaze_rotation(gaze);
-            for name in ["eye.L", "eye.R"] {
-                if let Some(b) = rig.bone_index(name) {
-                    rig.turn_world(&bind, &mut local, b, q);
-                }
-            }
-        }
+        oxy_io::expression::apply_gaze(rig, &bind, &mut local, self.expression.gaze);
         let posed = rig.pose_matrices(&bind, &local);
         for (i, b) in rig.bones.iter().enumerate() {
             let len = ev.joints[b.head].distance(ev.joints[b.tail]);

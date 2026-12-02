@@ -114,10 +114,7 @@ fn parse_args() -> Result<Args, String> {
             "--face-tab" => a.face_tab = true,
             "--expression" => a.expression = Some(val()?),
             "--gaze" => {
-                let v = val()?;
-                let (y, p) = v.split_once(',').ok_or("--gaze expects YAW,PITCH in degrees")?;
-                let num = |s: &str| s.trim().parse::<f32>().map_err(|_| "--gaze expects numbers");
-                a.gaze = Some([num(y)?, num(p)?]);
+                a.gaze = Some(oxy_io::expression::parse_gaze(&val()?)?);
             }
             "--material-tab" => a.material_tab = true,
             "--wardrobe-tab" => a.wardrobe_tab = true,

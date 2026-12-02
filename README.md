@@ -120,7 +120,10 @@ oxy export assets/generated/makehuman.oxyb hero.glb --expression smile,mouth-ope
 ![Face mode: surprise with gaze](docs/images/face-surprise.png)
 
 No teeth, tongue, eyelashes or brows yet, so an open mouth shows an empty
-interior. Gaze only turns the eyes in the viewport; it is not exported.
+interior. GLB exports carry the Face workspace's eye gaze. Rigged exports
+set the initial eye bone rotations and keep the neutral eye bind. Static
+exports bake the gaze into the mesh. From the CLI, use
+`oxy export assets/generated/makehuman.oxyb portrait.glb --gaze 20,5`.
 
 ## Skin and eyes
 
