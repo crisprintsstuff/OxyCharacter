@@ -1,10 +1,14 @@
 # Changelog
 
 All notable changes to OxyCharacter. Dates are when the change landed on the
-development branch. Publishing a version is a git tag; see
+development branch. Publishing a version starts the build for its GitHub Release. See
 [CONTRIBUTING.md](CONTRIBUTING.md#cutting-a-release).
 
 ## [Unreleased]
+
+### Changed
+- Publishing a GitHub Release builds and attaches the packages, checksums
+  and notes. The workflow checks the tag against the workspace version.
 
 ## [0.0.2-alpha] — 2026-12-02
 

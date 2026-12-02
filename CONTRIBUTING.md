@@ -45,11 +45,10 @@ by a script, not committed.
 
 ## Cutting a release
 
-Releases are git tags. [`.github/workflows/release.yml`](.github/workflows/release.yml)
-runs when a tag matching `v*` is pushed: it builds the packages and publishes
-a GitHub Release. It does not run on an ordinary push. A manual run
-(`workflow_dispatch`, from the Actions tab) builds the same artifacts, uploads
-them to that run, and does not publish.
+Publishing a GitHub Release starts the [Release workflow](.github/workflows/release.yml).
+It checks the tag against the workspace version, builds the packages, and
+attaches the files, checksums and notes to that release. A manual run from
+Actions builds the same packages and uploads them to the workflow run.
 
 1. Bump `version` in the workspace [`Cargo.toml`](Cargo.toml). `0.0.1-alpha`
    is a valid Cargo version. Update `Cargo.lock` by building or testing.
@@ -59,16 +58,13 @@ them to that run, and does not publish.
    exactly like the tag, as the GitHub Release body. Include download and
    install steps and the hero screenshot.
 4. Update [docs/ROADMAP.md](docs/ROADMAP.md) (version and "Last updated").
-5. Merge to `main`.
-6. Tag the merge commit and push **only** the tag:
-
-   ```sh
-   git tag -a vX.Y.Z -m "OxyCharacter vX.Y.Z"
-   git push origin vX.Y.Z
-   ```
-
-   Do not force-push a tag. Tags whose names contain `-alpha`, `-beta` or
-   `-rc` are published as pre-releases.
+5. Run the **Release** workflow manually on the PR branch to verify packaging.
+6. Merge the PR to `main`.
+7. In GitHub Releases, select or create the matching `v<version>` tag on the
+   merged `main` commit. Select **Set as a pre-release** for versions with a
+   suffix such as `-alpha`, then click **Publish release**. Follow the build
+   in Actions. The workflow attaches the downloads and release notes when
+   all platform checks pass.
 
 The character bundle shipped in the packages is built by
 `tools/fetch-assets.sh` from the commit in
