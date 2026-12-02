@@ -124,8 +124,9 @@ from scratch (Bevy); incremental builds are seconds.
   papers is fine (cite the paper in a comment).
 - **No `unsafe`** (forbidden workspace-wide).
 - **No network access from the editor or CLI.** Only `tools/fetch-assets.sh`
-  downloads (on request). The editor may start OxyBrush (`$OXYBRUSH_BIN`, a known local
-  installation, or `oxybrush`) only when the user clicks *Send to OxyBrush*, and a plugin's
+  downloads (on request). The editor may start the selected OxyBrush build (`$OXYBRUSH_BIN`,
+  `$OXYBRUSH_BETA_BIN`, or a known local installation) only when the user
+  chooses the corresponding *Send to OxyBrush* command, and a plugin's
   Python only when the user runs that plugin (menu, `--run-plugin`,
   `oxy plugin`). Plugins talk over the child's stdio; never add sockets or
   ports for them.

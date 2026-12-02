@@ -1,6 +1,6 @@
 # OxyCharacter roadmap
 
-**Last updated:** 2026-12-02 (current-pose GLB export, GLB eye gaze, searchable bones and imported pose mirroring) · **Version:** 0.0.2-alpha
+**Last updated:** 2026-12-02 (OxyBrush Beta round trip, current-pose GLB export, GLB eye gaze, searchable bones and imported pose mirroring) · **Version:** 0.0.2-alpha
 
 Status of each milestone, what's left, and what comes next. Design and
 algorithms behind them are in [PLAN.md](PLAN.md); decisions in [adr/](adr/).
@@ -66,7 +66,8 @@ Cargo workspace, CI (fmt, clippy, test), clean-room policy, `oxy-mesh`
   vertex correspondence, topology matching as fallback.
 - Send to OxyBrush (+ link file), file watch, import dialog: reshaped body →
   custom morph slider (subdivision level 0 when present), new pieces →
-  accessories. Drag-and-drop import. Send finds stable OxyBrush copies\n  installed by OxyStudio as well as conventional installations.
+  accessories. Drag-and-drop import. Separate send commands find Stable and
+  Beta installs. The active document watches its own outstanding transfers.
 
 ### M2 — Rigged & exportable ✅
 - CC0 MakeHuman default skeleton (163 bones) and weights; joints on aux

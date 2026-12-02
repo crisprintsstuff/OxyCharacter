@@ -192,7 +192,7 @@ Each milestone ends with something demoable and tested.
 
 ### M1.5 — OxyBrush bridge ✅ *implemented*
 - Native `.oxb` read/write (independent implementation of OxyBrush's documented format).
-- "Send to OxyBrush" + file watch: a reshaped body returns as a custom morph slider,
+- Send to OxyBrush Stable or Beta and watch the active document’s transfers: a reshaped body returns as a custom morph slider,
   new pieces return as accessories; drag-and-drop import; morphs persisted in `user/morphs/`.
 - Topology correspondence (`oxy_mesh::correspond`) because OxyBrush reorders vertices on load.
 - Next: transfer detail above the base resolution (normal/displacement maps, M4), fit accessories

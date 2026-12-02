@@ -56,13 +56,49 @@ impl AccessoryItem {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum BrushChannel {
+    Stable,
+    Beta,
+}
+
+impl BrushChannel {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Stable => "OxyBrush",
+            Self::Beta => "OxyBrush Beta",
+        }
+    }
+
+    fn folder(self) -> &'static str {
+        match self {
+            Self::Stable => "OxyBrush",
+            Self::Beta => "OxyBrush-Beta",
+        }
+    }
+
+    fn override_variable(self) -> &'static str {
+        match self {
+            Self::Stable => "OXYBRUSH_BIN",
+            Self::Beta => "OXYBRUSH_BETA_BIN",
+        }
+    }
+
+    fn command(self) -> &'static str {
+        match self {
+            Self::Stable => "oxybrush",
+            Self::Beta => "oxybrush-beta",
+        }
+    }
+}
+
 pub struct Bridge {
     /// Folder for files sent to OxyBrush.
     pub send_dir: PathBuf,
     /// Folder for saved custom morphs.
     pub morph_dir: PathBuf,
-    /// File being watched for OxyBrush saves, and its last seen modification time.
-    pub watched: Option<(PathBuf, Option<SystemTime>)>,
+    /// Sent projects and the last save seen for each one.
+    pub watched: Vec<(PathBuf, Option<SystemTime>)>,
     pub pending: Option<PendingImport>,
     pub launch: bool,
     since_check: f32,
@@ -73,11 +109,22 @@ impl Bridge {
         Self {
             send_dir: user_dir.join("oxybrush"),
             morph_dir: user_dir.join("morphs"),
-            watched: None,
+            watched: Vec::new(),
             pending: None,
             launch: true,
             since_check: 0.0,
         }
+    }
+
+    fn next_return(&mut self) -> Option<PathBuf> {
+        self.watched.iter_mut().find_map(|(path, seen)| {
+            let now = mtime(path)?;
+            if Some(now) == *seen {
+                return None;
+            }
+            *seen = Some(now);
+            Some(path.clone())
+        })
     }
 }
 
@@ -85,11 +132,22 @@ fn mtime(p: &Path) -> Option<SystemTime> {
     std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
 
-fn stamp() -> String {
-    let s = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    format!("{s}")
+fn reserve_transfer(root: &Path, stem: &str) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(root)?;
+    let mut suffix = 0;
+    loop {
+        let name = if suffix == 0 {
+            stem.to_owned()
+        } else {
+            format!("{stem}-{suffix}")
+        };
+        let dir = root.join(&name);
+        match std::fs::create_dir(&dir) {
+            Ok(()) => return Ok(dir.join(format!("{name}.oxb"))),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => suffix += 1,
+            Err(err) => return Err(err),
+        }
+    }
 }
 
 impl Editor {
@@ -182,12 +240,22 @@ impl Editor {
 
     /// Write the current character to a new `.oxb`, start watching it and
     /// (optionally) open it in OxyBrush.
-    pub fn send_to_oxybrush(&mut self) {
+    pub fn send_to_oxybrush(&mut self, channel: BrushChannel) {
+        let seconds = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let stem = match channel {
+            BrushChannel::Stable => format!("character-{seconds}"),
+            BrushChannel::Beta => format!("character-beta-{seconds}"),
+        };
+        let path = match reserve_transfer(&self.bridge.send_dir, &stem) {
+            Ok(path) => path,
+            Err(err) => {
+                self.status = format!("Could not prepare a file for {}: {err}", channel.name());
+                return;
+            }
+        };
         let (body, ground_offset) = self.asset.evaluate_grounded(&self.params);
-        let path = self
-            .bridge
-            .send_dir
-            .join(format!("character-{}.oxb", stamp()));
         let link = oxybrush::Link {
             params: self.params.clone(),
             ground_offset,
@@ -198,15 +266,15 @@ impl Editor {
             self.status = format!("Could not write {}: {e}", path.display());
             return;
         }
-        self.bridge.watched = Some((path.clone(), mtime(&path)));
-        let launched = self.bridge.launch && launch_oxybrush(&path);
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        self.bridge.watched.push((path.clone(), mtime(&path)));
+        let launched = self.bridge.launch && launch_oxybrush(channel, &path);
+        let app = channel.name();
         self.status = if launched {
-            format!("Opened {name} in OxyBrush. Save there (Ctrl+S) to bring changes back.")
+            format!("Opened in {app}. Choose Send back to OxyCharacter from its File menu.")
         } else {
             format!(
-                "Saved {name} to {}. Open it in OxyBrush and save; changes come back here.",
-                self.bridge.send_dir.display()
+                "Saved {}. Open it in {app} and send back to OxyCharacter.",
+                path.display()
             )
         };
     }
@@ -377,30 +445,49 @@ const BRUSH_ENTRY: &str = "OxyBrush.app/Contents/MacOS/oxybrush";
 #[cfg(not(any(windows, target_os = "macos")))]
 const BRUSH_ENTRY: &str = "oxybrush";
 
-fn managed_oxybrush(data_dir: &Path) -> Option<PathBuf> {
-    std::fs::read_dir(data_dir.join("OxyStudio/Apps/OxyBrush"))
+fn managed_oxybrush(data_dir: &Path, channel: BrushChannel) -> Option<PathBuf> {
+    std::fs::read_dir(data_dir.join("OxyStudio/Apps").join(channel.folder()))
         .ok()?
         .filter_map(|entry| {
             let entry = entry.ok()?;
             let version = semver::Version::parse(entry.file_name().to_str()?).ok()?;
             let path = entry.path().join(BRUSH_ENTRY);
-            (version.pre.is_empty() && is_executable(&path)).then_some((version, path))
+            let stable = version.pre.is_empty();
+            (stable == matches!(channel, BrushChannel::Stable) && is_executable(&path))
+                .then_some((version, path))
         })
         .max_by(|(a, _), (b, _)| a.cmp_precedence(b))
         .map(|(_, path)| path)
 }
 
-fn installed_oxybrush() -> Option<PathBuf> {
+#[cfg(target_os = "macos")]
+fn beta_bundle(bundle: &Path) -> bool {
+    std::fs::read_to_string(bundle.join("Contents/Info.plist"))
+        .ok()
+        .and_then(|plist| {
+            let (_, field) = plist.split_once("<key>CFBundleGetInfoString</key>")?;
+            let field = field
+                .trim_start()
+                .strip_prefix("<string>")?
+                .split_once("</string>")?
+                .0;
+            Some(field.contains("-beta"))
+        })
+        .unwrap_or(false)
+}
+
+fn installed_oxybrush(channel: BrushChannel) -> Option<PathBuf> {
     #[cfg(windows)]
     let conventional = ["ProgramW6432", "ProgramFiles", "LOCALAPPDATA"]
         .into_iter()
         .filter_map(std::env::var_os)
         .map(PathBuf::from)
         .flat_map(|root| {
-            [
-                root.join("OxyBrush/oxybrush.exe"),
-                root.join("Programs/OxyBrush/oxybrush.exe"),
-            ]
+            let entry = match channel {
+                BrushChannel::Stable => "OxyBrush/oxybrush.exe",
+                BrushChannel::Beta => "OxyBrush Beta/oxybrush-beta.exe",
+            };
+            [root.join(entry), root.join("Programs").join(entry)]
         })
         .find(|path| is_executable(path));
     #[cfg(target_os = "macos")]
@@ -408,12 +495,26 @@ fn installed_oxybrush() -> Option<PathBuf> {
         .map(|home| home.join("Applications"))
         .into_iter()
         .chain([PathBuf::from("/Applications")])
-        .map(|root| root.join(BRUSH_ENTRY))
-        .find(|path| is_executable(path));
+        .find_map(|root| {
+            let stable = matches!(channel, BrushChannel::Stable);
+            if !stable {
+                let explicit = root.join("OxyBrush Beta.app/Contents/MacOS/oxybrush");
+                if is_executable(&explicit) {
+                    return Some(explicit);
+                }
+            }
+            let entry = root.join(BRUSH_ENTRY);
+            (is_executable(&entry) && beta_bundle(&root.join("OxyBrush.app")) != stable)
+                .then_some(entry)
+        });
     #[cfg(not(any(windows, target_os = "macos")))]
     let conventional = std::env::var_os("PATH").and_then(|paths| {
+        let command = match channel {
+            BrushChannel::Stable => "oxybrush-stable",
+            BrushChannel::Beta => "oxybrush-beta",
+        };
         std::env::split_paths(&paths)
-            .map(|root| root.join("oxybrush-stable"))
+            .map(|root| root.join(command))
             .find(|path| is_executable(path))
     });
 
@@ -427,15 +528,15 @@ fn installed_oxybrush() -> Option<PathBuf> {
         [dirs::data_local_dir(), sandbox]
             .into_iter()
             .flatten()
-            .find_map(|root| managed_oxybrush(&root))
+            .find_map(|root| managed_oxybrush(&root, channel))
     })
 }
 
 /// Open the file in the explicitly configured app or a local OxyBrush install.
-fn launch_oxybrush(path: &Path) -> bool {
-    let bin = std::env::var_os("OXYBRUSH_BIN")
-        .or_else(|| installed_oxybrush().map(PathBuf::into_os_string))
-        .unwrap_or_else(|| "oxybrush".into());
+fn launch_oxybrush(channel: BrushChannel, path: &Path) -> bool {
+    let bin = std::env::var_os(channel.override_variable())
+        .or_else(|| installed_oxybrush(channel).map(PathBuf::into_os_string))
+        .unwrap_or_else(|| channel.command().into());
     std::process::Command::new(bin).arg(path).spawn().is_ok()
 }
 
@@ -447,12 +548,7 @@ pub fn watch(time: Res<Time>, mut editor: ResMut<Editor>) {
         return;
     }
     ed.bridge.since_check = 0.0;
-    let Some((path, seen)) = ed.bridge.watched.clone() else {
-        return;
-    };
-    let now = mtime(&path);
-    if now.is_some() && now != seen {
-        ed.bridge.watched = Some((path.clone(), now));
+    if let Some(path) = ed.bridge.next_return() {
         ed.open_oxb(&path);
     }
 }
@@ -480,26 +576,50 @@ pub fn file_drop(mut drops: MessageReader<FileDragAndDrop>, mut editor: ResMut<E
 mod tests {
 
     #[test]
-    fn finds_the_newest_complete_stable_install() {
-        let dir =
-            std::env::temp_dir().join(format!("oxybrush-install-discovery-{}", std::process::id()));
-        let root = dir.join("OxyStudio/Apps/OxyBrush");
-        for version in ["4.9.0", "4.10.0", "5.0.0-beta.2"] {
-            let executable = root.join(version).join(BRUSH_ENTRY);
-            std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
-            std::fs::write(&executable, []).unwrap();
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755))
-                    .unwrap();
+    fn discovers_the_newest_complete_install_for_each_channel() {
+        let dir = std::env::temp_dir().join(format!("oxybrush-discovery-{}", std::process::id()));
+        for (channel, versions, expected) in [
+            (
+                BrushChannel::Stable,
+                ["4.9.0", "4.10.0", "5.0.0-beta.2"],
+                "4.10.0",
+            ),
+            (
+                BrushChannel::Beta,
+                ["5.0.0-beta.2", "5.0.0-beta.12", "5.0.0"],
+                "5.0.0-beta.12",
+            ),
+        ] {
+            let root = dir.join("OxyStudio/Apps").join(channel.folder());
+            for version in versions {
+                let executable = root.join(version).join(BRUSH_ENTRY);
+                std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
+                std::fs::write(&executable, []).unwrap();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755))
+                        .unwrap();
+                }
             }
+            std::fs::create_dir(root.join("6.0.0-beta.1")).unwrap();
+            std::fs::create_dir(root.join("6.0.0")).unwrap();
+            assert_eq!(
+                managed_oxybrush(&dir, channel),
+                Some(root.join(expected).join(BRUSH_ENTRY))
+            );
         }
-        std::fs::create_dir(root.join("4.11.0")).unwrap();
-        assert_eq!(
-            managed_oxybrush(&dir),
-            Some(root.join("4.10.0").join(BRUSH_ENTRY))
-        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reserving_the_same_transfer_name_keeps_both_files() {
+        let dir = std::env::temp_dir().join(format!("oxybrush-unique-send-{}", std::process::id()));
+        let a = reserve_transfer(&dir, "character-beta-42").unwrap();
+        std::fs::write(&a, b"first transfer").unwrap();
+        let b = reserve_transfer(&dir, "character-beta-42").unwrap();
+        assert_ne!(a, b);
+        assert_eq!(std::fs::read(a).unwrap(), b"first transfer");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -531,12 +651,44 @@ mod tests {
     }
 
     #[test]
+    fn watches_both_channels_until_the_document_changes() {
+        let dir = std::env::temp_dir().join(format!("oxybrush-watch-doc-{}", std::process::id()));
+        let mut ed = tetra_editor(&dir);
+        ed.init_session(&dir);
+        ed.send_to_oxybrush(BrushChannel::Stable);
+        ed.send_to_oxybrush(BrushChannel::Beta);
+        let [stable, beta] = ed.bridge.watched.as_slice() else {
+            panic!("two transfers")
+        };
+        let [stable, beta] = [stable.0.clone(), beta.0.clone()];
+        for path in [&stable, &beta] {
+            std::fs::File::open(path)
+                .unwrap()
+                .set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(60))
+                .unwrap();
+        }
+        assert_eq!(ed.bridge.next_return().as_ref(), Some(&stable));
+        assert_eq!(ed.bridge.next_return().as_ref(), Some(&beta));
+        assert_eq!(ed.bridge.next_return(), None);
+
+        ed.new_document();
+        assert!(ed.bridge.watched.is_empty());
+        assert!(stable.is_file() && beta.is_file());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn send_sculpt_import_apply_and_delete() {
         let dir = std::env::temp_dir().join(format!("oxy-app-bridge-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut ed = tetra_editor(&dir);
-        ed.send_to_oxybrush();
-        let (sent, _) = ed.bridge.watched.clone().expect("watching the sent file");
+        ed.send_to_oxybrush(BrushChannel::Beta);
+        let (sent, _) = ed
+            .bridge
+            .watched
+            .last()
+            .cloned()
+            .expect("watching the sent file");
 
         // "Sculpt" in another tool: move the apex up, reorder vertices, add a piece.
         let mut scene = oxy_io::oxb::load(&sent).unwrap();
@@ -560,7 +712,13 @@ mod tests {
         ));
         oxy_io::oxb::save(&scene, &sent).unwrap();
 
-        ed.open_oxb(&sent);
+        std::fs::File::open(&sent)
+            .unwrap()
+            .set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(60))
+            .unwrap();
+        let returned = ed.bridge.next_return().expect("watch found Beta's save");
+        assert_eq!(returned, sent);
+        ed.open_oxb(&returned);
         let pending = ed.bridge.pending.as_ref().expect("import dialog");
         assert_eq!(pending.items.len(), 2);
         ed.apply_pending();
