@@ -217,7 +217,8 @@ impl Editor {
         let evaluated = self.asset.evaluate_full(&self.params);
         let bind = rig.bind_matrices(&evaluated.joints);
         let preset = oxy_rig::pose::solve(rig, &bind, &oxy_rig::pose::PRESETS[self.pose]);
-        let local = self.apply_pose_offsets(rig, preset.clone());
+        let mut local = preset.clone();
+        oxy_rig::pose::apply_offsets(rig, &mut local, &self.pose_offsets);
         let mirrored = oxy_rig::pose::mirror(rig, &bind, &local);
         for (index, bone) in rig.bones.iter().enumerate() {
             if (local[index].conjugate() * mirrored[index])
@@ -240,20 +241,18 @@ impl Editor {
         self.status = "Mirrored pose".into();
     }
 
-    fn apply_pose_offsets(
-        &self,
-        rig: &oxy_rig::Rig,
-        mut local: Vec<oxy_io::glam::Quat>,
-    ) -> Vec<oxy_io::glam::Quat> {
-        use oxy_io::glam::{EulerRot, Quat};
+    pub fn export_options(&self) -> oxy_io::export::ExportOptions {
+        use oxy_io::export::{CurrentPose, ExportOptions};
 
-        for (bone, rotation) in rig.bones.iter().zip(&mut local) {
-            if let Some(degrees) = self.pose_offsets.get(&bone.name) {
-                let [x, y, z] = degrees.map(f32::to_radians);
-                *rotation *= Quat::from_euler(EulerRot::XYZ, x, y, z);
-            }
+        ExportOptions {
+            skin_color: self.skin,
+            expression: self.expression.clone(),
+            current_pose: CurrentPose {
+                preset: self.pose,
+                offsets: self.pose_offsets.clone(),
+            },
+            ..self.export.clone()
         }
-        local
     }
 
     /// Pose the evaluated body; updates the skeleton overlay and skinning matrices.
@@ -270,11 +269,12 @@ impl Editor {
             return (ev.body.clone(), normals.to_vec());
         };
         let bind = rig.bind_matrices(&ev.joints);
-        let preset = oxy_rig::pose::solve(rig, &bind, &oxy_rig::pose::PRESETS[self.pose]);
-        let mut local = self.apply_pose_offsets(rig, preset);
-        oxy_rig::pose::follow_arm_elevation(rig, &bind, &mut local, |bone| {
-            self.pose_offsets.contains_key(bone)
-        });
+        let mut local = oxy_rig::pose::solve_with_offsets(
+            rig,
+            &bind,
+            &oxy_rig::pose::PRESETS[self.pose],
+            &self.pose_offsets,
+        );
         oxy_io::expression::apply_gaze(rig, &bind, &mut local, self.expression.gaze);
         let posed = rig.pose_matrices(&bind, &local);
         for (i, b) in rig.bones.iter().enumerate() {

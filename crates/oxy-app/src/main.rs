@@ -4,7 +4,7 @@
 //! oxycharacter [--bundle PATH] [--set id=value ...] [--select "Top/Sub"]
 //!              [--hover PARAM_ID] [--head] [--size WxH]
 //!              [--import-oxb FILE.oxb [--apply-import]] [--send-oxybrush]
-//!              [--pose NAME] [--skeleton] [--pose-tab] [--material-tab] [--wardrobe-tab]
+//!              [--pose NAME] [--skeleton] [--pose-tab] [--export-tab] [--material-tab] [--wardrobe-tab]
 //!              [--face-tab] [--expression smile,mouth-open:0.4] [--gaze YAW,PITCH]
 //!              [--wear tee,pants,hair] [--iris NAME] [--open FILE.oxyc] [--run-plugin FILE.py]
 //!              [--save-as FILE.oxyc] [--close]
@@ -60,6 +60,7 @@ struct Args {
     pose: Option<String>,
     skeleton: bool,
     pose_tab: bool,
+    export_tab: bool,
     face_tab: bool,
     expression: Option<String>,
     gaze: Option<[f32; 2]>,
@@ -111,6 +112,7 @@ fn parse_args() -> Result<Args, String> {
             "--pose" => a.pose = Some(val()?),
             "--skeleton" => a.skeleton = true,
             "--pose-tab" => a.pose_tab = true,
+            "--export-tab" => a.export_tab = true,
             "--face-tab" => a.face_tab = true,
             "--expression" => a.expression = Some(val()?),
             "--gaze" => {
@@ -200,11 +202,7 @@ fn export(mut state: ResMut<UiState>, mut editor: ResMut<Editor>) {
     };
     let ed = &mut *editor;
     let (accessories, worn, hidden) = ed.clothing_export();
-    let opts = oxy_io::export::ExportOptions {
-        skin_color: ed.skin,
-        expression: ed.expression.clone(),
-        ..ed.export.clone()
-    };
+    let opts = ed.export_options();
     let result = (|| {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent)?;
@@ -412,7 +410,9 @@ fn main() -> ExitCode {
                     .map(|path| (path, Default::default())),
                 ..Default::default()
             },
-            right_mode: if args.material_tab {
+            right_mode: if args.export_tab {
+                ui::RightMode::Export
+            } else if args.material_tab {
                 ui::RightMode::Material
             } else if args.face_tab && !args.pose_tab {
                 ui::RightMode::Face

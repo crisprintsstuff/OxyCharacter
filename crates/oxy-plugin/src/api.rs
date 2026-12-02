@@ -519,6 +519,7 @@ pub fn dispatch(host: &mut dyn Host, method: &str, p: &Value) -> Result<Value, R
             let flag = |k: &str| p.get(k).and_then(|v| v.as_bool());
             if let Some(t) = flag("tpose") {
                 o.bind_pose = if t { BindPose::TPose } else { BindPose::Rest };
+                o.use_current_pose = false;
             }
             if let Some(v) = flag("blendshapes") {
                 o.blendshapes = v;
@@ -583,6 +584,7 @@ pub struct SimpleHostView<'b> {
     pub skin_tone: [f32; 3],
     pub pose: usize,
     pub expression: &'b Expression,
+    pub export: &'b ExportOptions,
     pub wear: Option<&'b str>,
 }
 
@@ -613,6 +615,7 @@ impl<'a> SimpleHost<'a> {
             skin_tone: self.skin_tone,
             pose: self.pose,
             expression: &self.expression,
+            export: &self.export,
             wear: self.wear.as_deref(),
         }
     }
@@ -695,11 +698,11 @@ impl Host for SimpleHost<'_> {
         self.wear = None;
     }
     fn export_options(&self) -> ExportOptions {
-        ExportOptions {
-            skin_color: self.skin_tone,
-            expression: self.expression.clone(),
-            ..self.export.clone()
-        }
+        let mut options = self.export.clone();
+        options.skin_color = self.skin_tone;
+        options.expression = self.expression.clone();
+        options.current_pose.preset = self.pose;
+        options
     }
     fn export_glb(&mut self, path: &Path, options: &ExportOptions) -> Result<Value, String> {
         let mut f = std::mem::replace(&mut self.exporter, Box::new(|_, _, _| Err("busy".into())));

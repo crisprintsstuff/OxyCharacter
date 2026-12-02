@@ -135,6 +135,8 @@ on each supported rig. See [ADR 0020](adr/0020-pose-bone-picker.md).
 - Saved poses reuse the built-in pose and local rotations already stored in a
   project. A library entry checks the rig layout before copying its pose
   into the document. See [ADR 0014](adr/0014-reusable-pose-presets.md).
+- Current-pose GLB export uses the viewport pose with the shaped rest bind,
+  or bakes the pose into static geometry. See [ADR 0021](adr/0021-current-pose-export.md).
 
 ### 3.4 Clothing / hair conforming (`oxy-fit`)
 1. **Bind** (once per asset, at authoring time): for every garment vertex, find the closest point on the *base* body (BVH), store `(triangle, barycentrics, signed offset along normal, local tangent frame)`.

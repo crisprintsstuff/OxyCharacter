@@ -7,7 +7,7 @@
 //! oxy extract-cc-rig <avatar.ccAvatar> <rigged.oxyb>
 //! oxy extract-cc-body <avatar.ccAvatar> <body.oxyb>
 //! oxy extract-cc-sculpt <avatar.ccAvatar> <sculpt.oxyb>
-//! oxy export <bundle.oxyb> <out.glb> [--tpose] [--no-skeleton] [--blendshapes] [--no-textures] [--no-eyes] [--expression smile,mouth-open:0.4] [--no-expressions] [--texture-size N] [--morphs DIR] [--wear tee,pants,hair] [--wardrobe DIR] [--accessory FILE.obj] [param=value ...]
+//! oxy export <bundle.oxyb> <out.glb> [--tpose | --pose NAME] [--no-skeleton] [--blendshapes] [--no-textures] [--no-eyes] [--expression smile,mouth-open:0.4] [--no-expressions] [--texture-size N] [--morphs DIR] [--wear tee,pants,hair] [--wardrobe DIR] [--accessory FILE.obj] [param=value ...]
 //! oxy wardrobe <bundle.oxyb>
 //! oxy expressions <bundle.oxyb>
 //! oxy plugin <bundle.oxyb> <script.py or folder> [--cc-python] [--open project.oxyc] [--morphs DIR] [-- script args ...]
@@ -192,6 +192,13 @@ fn run(args: &[String]) -> Result<(), String> {
             while let Some(arg) = it.next() {
                 match *arg {
                     "--tpose" => opts.bind_pose = export::BindPose::TPose,
+                    "--pose" => {
+                        let name = it.next().ok_or("--pose needs a preset name, e.g. Wave")?;
+                        opts.current_pose.preset = oxy_rig::pose::PRESETS.iter()
+                            .position(|preset| preset.name.eq_ignore_ascii_case(name))
+                            .ok_or_else(|| format!("unknown pose `{name}`"))?;
+                        opts.use_current_pose = true;
+                    }
                     "--no-skeleton" => opts.skeleton = false,
                     "--blendshapes" => opts.blendshapes = true,
                     "--no-textures" => opts.textures = false,
@@ -228,6 +235,12 @@ fn run(args: &[String]) -> Result<(), String> {
                     kv => params.push(kv),
                 }
             }
+            if opts.use_current_pose && opts.bind_pose == export::BindPose::TPose {
+                return Err("choose --pose or --tpose for export".into());
+            }
+            if opts.use_current_pose && a.rig.is_none() {
+                return Err("--pose needs a character with a rig".into());
+            }
             if let Some([yaw, pitch]) = gaze {
                 opts.expression.set_gaze(yaw, pitch);
             }
@@ -241,7 +254,7 @@ fn run(args: &[String]) -> Result<(), String> {
             );
         }
         _ => {
-            return Err("usage: oxy import-makehuman <data dir> <out.oxyb> | info <bundle> | wardrobe <bundle> | expressions <bundle> | export <bundle> <out.glb> [--tpose] [--no-skeleton] [--blendshapes] [--no-textures] [--no-eyes] [--expression smile,mouth-open:0.4] [--gaze YAW,PITCH] [--no-expressions] [--texture-size N] [--morphs DIR] [--wear tee,pants:0.8,hair] [--wardrobe DIR] [--accessory FILE.obj] [param=value ...] | inspect-cc <native file> | extract-cc-rig <avatar.ccAvatar> <rigged.oxyb> | extract-cc-body <avatar.ccAvatar> <body.oxyb> | extract-cc-sculpt <avatar.ccAvatar> <sculpt.oxyb> | plugin <bundle> <script.py or folder> [--cc-python] [--open project.oxyc] [--morphs DIR] [-- args ...] | send-oxybrush <bundle> <out.oxb> [param=value ...] | import-oxybrush <bundle> <in.oxb> [--save-morphs DIR]".into())
+            return Err("usage: oxy import-makehuman <data dir> <out.oxyb> | info <bundle> | wardrobe <bundle> | expressions <bundle> | export <bundle> <out.glb> [--tpose | --pose NAME] [--no-skeleton] [--blendshapes] [--no-textures] [--no-eyes] [--expression smile,mouth-open:0.4] [--gaze YAW,PITCH] [--no-expressions] [--texture-size N] [--morphs DIR] [--wear tee,pants:0.8,hair] [--wardrobe DIR] [--accessory FILE.obj] [param=value ...] | inspect-cc <native file> | extract-cc-rig <avatar.ccAvatar> <rigged.oxyb> | extract-cc-body <avatar.ccAvatar> <body.oxyb> | extract-cc-sculpt <avatar.ccAvatar> <sculpt.oxyb> | plugin <bundle> <script.py or folder> [--cc-python] [--open project.oxyc] [--morphs DIR] [-- args ...] | send-oxybrush <bundle> <out.oxb> [param=value ...] | import-oxybrush <bundle> <in.oxb> [--save-morphs DIR]".into())
         }
     }
     Ok(())
@@ -327,7 +340,8 @@ fn run_plugin(bundle: &str, script: &str, rest: &[&str]) -> Result<(), String> {
             .iter()
             .position(|x| x.name == project.pose)
             .unwrap_or(0);
-        host.export = project.export.clone();
+        host.export = project.export;
+        host.export.current_pose.offsets = project.pose_offsets;
         host.expression = project.expression.clone();
         let worn: Vec<String> = project
             .wardrobe
@@ -369,6 +383,8 @@ fn run_plugin(bundle: &str, script: &str, rest: &[&str]) -> Result<(), String> {
         p.set_params(v.asset, v.params);
         p.skin = v.skin_tone;
         p.pose = oxy_rig::pose::PRESETS[v.pose].name.into();
+        p.pose_offsets = v.export.current_pose.offsets.clone();
+        p.export = v.export.clone();
         p.material = v.material.clone();
         p.expression = v.expression.clone();
         p.custom_morphs = v

@@ -604,15 +604,7 @@ fn face_tools(ui: &mut egui::Ui, ed: &mut Editor, orbit: &mut Orbit, height: f32
 }
 
 fn export_tools(ui: &mut egui::Ui, ed: &mut Editor) {
-    use oxy_io::export::BindPose;
-    ui.label(RichText::new("Bind").size(11.5).color(TEXT_DIM));
-    let rest = ed.export.bind_pose == BindPose::Rest;
-    if theme::chip(ui, "Rest", rest, ed.export.skeleton).clicked() {
-        ed.export.bind_pose = BindPose::Rest;
-    }
-    if theme::chip(ui, "T-pose", !rest, ed.export.skeleton).clicked() {
-        ed.export.bind_pose = BindPose::TPose;
-    }
+    ui::export_pose_controls(ui, ed);
     ui.separator();
     ui.label(RichText::new("Textures").size(11.5).color(TEXT_DIM));
     egui::ComboBox::from_id_salt("tex-size")

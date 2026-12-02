@@ -1,6 +1,6 @@
 # OxyCharacter roadmap
 
-**Last updated:** 2026-12-02 (GLB eye gaze, searchable bones and imported pose mirroring) · **Version:** 0.0.2-alpha
+**Last updated:** 2026-12-02 (current-pose GLB export, GLB eye gaze, searchable bones and imported pose mirroring) · **Version:** 0.0.2-alpha
 
 Status of each milestone, what's left, and what comes next. Design and
 algorithms behind them are in [PLAN.md](PLAN.md); decisions in [adr/](adr/).
@@ -74,8 +74,10 @@ Cargo workspace, CI (fmt, clippy, test), clean-room policy, `oxy-mesh`
   motion.
 - Pose presets (rest/A, T, relaxed, wave, stride) with CPU skinning and a
   skeleton overlay; accessories follow poses. Clavicles share upper-arm\n  elevation in the editor and T-pose export, with smoothed starter weights.
-- Skinned glTF: joint hierarchy, IBMs, 4 weights/vertex, T-pose bind option,
-  sculpts as blendshapes, skinned accessories.
+- Skinned glTF: joint hierarchy, inverse bind matrices, four weights per
+  vertex, a T-pose bind option, sculpts as blendshapes and fitted accessories.
+  **Current pose** preserves the editor's pose with a rest bind in rigged
+  files and bakes it in static files.
 - Verified: Khronos validator 0 errors / 0 warnings; three.js deforms correctly.
   Blender 4.0.2 and Godot 4.7.2 (headless, `tools/check-gltf-engines`) import
   static, rigged rest, T-pose, blendshape, textured and accessory files and

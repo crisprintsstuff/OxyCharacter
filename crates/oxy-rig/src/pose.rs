@@ -4,7 +4,9 @@
 //! parents-first, so chains straighten naturally. Bones a rig doesn't have are
 //! skipped, which keeps presets usable across skeletons with similar naming.
 
-use glam::{Mat4, Quat, Vec3};
+use std::collections::BTreeMap;
+
+use glam::{EulerRot, Mat4, Quat, Vec3};
 
 use crate::Rig;
 
@@ -121,6 +123,29 @@ pub fn solve(rig: &Rig, bind: &[Mat4], preset: &Preset) -> Vec<Quat> {
     for (bone, dir) in rules {
         rig.aim(bind, &mut local, bone, dir);
     }
+    local
+}
+
+/// Layer the editor's bone-local XYZ angles in degrees over a preset.
+pub fn apply_offsets(rig: &Rig, local: &mut [Quat], offsets: &BTreeMap<String, [f32; 3]>) {
+    for (bone, rotation) in rig.bones.iter().zip(local) {
+        if let Some(degrees) = offsets.get(&bone.name) {
+            let [x, y, z] = degrees.map(f32::to_radians);
+            *rotation *= Quat::from_euler(EulerRot::XYZ, x, y, z);
+        }
+    }
+}
+
+/// Evaluate a preview pose, respecting any clavicles the user rotated by hand.
+pub fn solve_with_offsets(
+    rig: &Rig,
+    bind: &[Mat4],
+    preset: &Preset,
+    offsets: &BTreeMap<String, [f32; 3]>,
+) -> Vec<Quat> {
+    let mut local = solve(rig, bind, preset);
+    apply_offsets(rig, &mut local, offsets);
+    follow_arm_elevation(rig, bind, &mut local, |bone| offsets.contains_key(bone));
     local
 }
 
