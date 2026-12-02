@@ -36,4 +36,9 @@ What OxyCharacter's face features do, in our own words.
 ## Not yet
 
 Teeth, tongue, mouth interior, eyelashes and brows as geometry; animated
-expressions and lip sync; eye wetness. Gaze is viewport-only.
+expressions and lip sync; eye wetness.
+
+GLB exports use the same yaw and pitch as the viewport on supported eye bones.
+A rigged file carries the eye rotations as the initial pose while its eye bind
+matrices retain the neutral orientation. Static exports bake the rotations into
+the mesh. The CLI accepts `--gaze YAW,PITCH` in degrees.

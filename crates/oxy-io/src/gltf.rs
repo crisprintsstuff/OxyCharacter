@@ -65,7 +65,7 @@ pub struct ExportSkeleton<'a> {
     pub joint_names: Vec<&'a str>,
     /// Parent joint, parents first.
     pub parents: Vec<Option<usize>>,
-    /// Bind transform of each joint relative to its parent.
+    /// Initial pose of each joint relative to its parent.
     pub local: Vec<Mat4>,
     /// Inverse of each joint's world bind transform.
     pub inverse_bind: Vec<Mat4>,

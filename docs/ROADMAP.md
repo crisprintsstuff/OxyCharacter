@@ -1,6 +1,6 @@
 # OxyCharacter roadmap
 
-**Last updated:** 2026-12-01 (searchable bones and imported pose mirroring) · **Version:** 0.0.2-alpha
+**Last updated:** 2026-12-02 (GLB eye gaze, searchable bones and imported pose mirroring) · **Version:** 0.0.2-alpha
 
 Status of each milestone, what's left, and what comes next. Design and
 algorithms behind them are in [PLAN.md](PLAN.md); decisions in [adr/](adr/).
@@ -153,7 +153,7 @@ material does not).
 - Transport onto the shaped face: per-vertex rotation and scale fitted over a
   3-ring neighbourhood (`oxy_mesh::transport`), cached per shape in the
   editor. Expressions move the body only; the skeleton stays put.
-- Gaze turns the eye bones (±35° / ±25°) in the viewport.
+- Gaze turns the eye bones (±35° / ±25°) in the viewport and GLB. The CLI exposes it with `oxy export --gaze YAW,PITCH`.
 - Editor **Face** mode (presets, mouth shapes, gaze, unit sliders with
   region highlight); expression in `DocState`, undo and `.oxyc`
   (optional field).
@@ -166,7 +166,7 @@ material does not).
   [specs/face.md](specs/face.md).
 
 Not yet: teeth, tongue and mouth interior; eyelashes and brows; a jaw bone
-driven by the jaw-open unit; gaze in exports; expression animation and lip
+driven by the jaw-open unit; expression animation and lip
 sync; cheek puff and tongue units.
 
 ## Next: M7 — Production export ⏳

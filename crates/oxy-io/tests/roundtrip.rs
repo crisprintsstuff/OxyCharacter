@@ -812,3 +812,133 @@ fn native_body_skin_poses_when_the_private_fixture_is_available() {
     assert!(mirrored_displacement("CC_Base_L_Hand") < 1e-5);
     assert!(mirrored_displacement("CC_Base_Head") < 1e-5);
 }
+#[test]
+fn glb_carries_preview_gaze_with_or_without_the_skeleton() {
+    use glam::{Mat4, Quat};
+    use oxy_io::export::{character_glb, BindPose, ExportOptions};
+    use oxy_io::CharacterAsset;
+    use oxy_rig::{Bone, Influence, Joint, Rig};
+
+    let body = oxy_mesh::Mesh::new(vec![Vec3::ZERO, Vec3::X, Vec3::Y], vec![0, 1, 2]).unwrap();
+    let left = Vec3::new(0.05, 1.0, 0.2);
+    let right = Vec3::new(-0.05, 1.0, 0.2);
+    let aux = vec![
+        Vec3::ZERO,
+        Vec3::Y,
+        left,
+        left + Vec3::Z,
+        right,
+        right + Vec3::Z,
+    ];
+    let bones = [("root", None), ("eye.L", Some(0)), ("eye.R", Some(0))];
+    let rig = Rig {
+        name: "Test rig".into(),
+        joints: (0..aux.len())
+            .map(|i| Joint {
+                name: format!("point{i}"),
+                anchor: vec![(i as u32 + 3, 1.0)],
+            })
+            .collect(),
+        bones: bones
+            .iter()
+            .enumerate()
+            .map(|(i, &(name, parent))| Bone {
+                name: name.into(),
+                parent,
+                head: 2 * i,
+                tail: 2 * i + 1,
+                roll_plane: None,
+            })
+            .collect(),
+        skin: vec![Influence::from_pairs(vec![(0, 1.0)]); 3],
+        ..Default::default()
+    };
+    let asset = CharacterAsset {
+        meta: Default::default(),
+        mesh: oxy_mesh::MorphableMesh {
+            base: body,
+            aux,
+            targets: vec![],
+        },
+        catalog: Default::default(),
+        rig: Some(rig),
+        render: None,
+    };
+    let encode = |skeleton, bind_pose, gaze| {
+        let mut bytes = Vec::new();
+        let mut opts = ExportOptions {
+            skeleton,
+            bind_pose,
+            textures: false,
+            ..Default::default()
+        };
+        opts.expression.gaze = gaze;
+        character_glb(
+            &asset,
+            &Default::default(),
+            &[],
+            &Default::default(),
+            &opts,
+            &[],
+            &[],
+            &mut bytes,
+        )
+        .unwrap();
+        gltf::import_slice(&bytes).expect("valid GLB")
+    };
+    let turn =
+        Quat::from_rotation_y(25.0_f32.to_radians()) * Quat::from_rotation_x(10.0_f32.to_radians());
+    let gaze = [25.0, -10.0];
+    for bind_pose in [BindPose::Rest, BindPose::TPose] {
+        let (rest_doc, rest_buffers, _) = encode(true, bind_pose, [0.0; 2]);
+        let (doc, buffers, _) = encode(true, bind_pose, gaze);
+        let skin = doc.skins().next().unwrap();
+        let inverse = |skin: gltf::Skin<'_>, data: &[gltf::buffer::Data]| {
+            skin.reader(|b| Some(&data[b.index()]))
+                .read_inverse_bind_matrices()
+                .unwrap()
+                .map(|m| Mat4::from_cols_array_2d(&m))
+                .collect::<Vec<_>>()
+        };
+        let binds = inverse(skin.clone(), &buffers);
+        assert_eq!(
+            binds,
+            inverse(rest_doc.skins().next().unwrap(), &rest_buffers)
+        );
+        let joints: Vec<_> = skin.joints().collect();
+        let transform =
+            |node: &gltf::Node<'_>| Mat4::from_cols_array_2d(&node.transform().matrix());
+        let root = transform(&joints[0]);
+        assert!((root * binds[0]).abs_diff_eq(Mat4::IDENTITY, 1e-5));
+        for (i, head) in [(1, left), (2, right)] {
+            let pose = root * transform(&joints[i]) * binds[i];
+            assert!(pose.transform_point3(head).abs_diff_eq(head, 1e-5));
+            assert!(pose
+                .transform_vector3(Vec3::Z)
+                .abs_diff_eq(turn * Vec3::Z, 1e-5));
+        }
+    }
+
+    let (rest_doc, rest_buffers, _) = encode(false, BindPose::Rest, [0.0; 2]);
+    let (doc, buffers, _) = encode(false, BindPose::Rest, gaze);
+    assert_eq!(doc.skins().count(), 0);
+    let positions = |doc: &gltf::Document, data: &[gltf::buffer::Data], name: &str| {
+        let eye = doc.meshes().find(|m| m.name() == Some(name)).unwrap();
+        eye.primitives()
+            .next()
+            .unwrap()
+            .reader(|b| Some(&data[b.index()]))
+            .read_positions()
+            .unwrap()
+            .map(Vec3::from_array)
+            .collect::<Vec<_>>()
+    };
+    for (name, head) in [("eye.L", left), ("eye.R", right)] {
+        let posed = positions(&doc, &buffers, name);
+        let rest = positions(&rest_doc, &rest_buffers, name);
+        assert_ne!(posed, rest);
+        for (p, r) in posed.into_iter().zip(rest) {
+            assert!(p.abs_diff_eq(head + turn * (r - head), 1e-5));
+        }
+    }
+}

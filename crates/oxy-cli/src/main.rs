@@ -185,6 +185,7 @@ fn run(args: &[String]) -> Result<(), String> {
             let mut opts = export::ExportOptions::default();
             let mut params = Vec::new();
             let mut wear = None;
+            let mut gaze = None;
             let mut wardrobe = None;
             let mut accessories = Vec::new();
             let mut it = rest.iter();
@@ -198,6 +199,10 @@ fn run(args: &[String]) -> Result<(), String> {
                     "--no-expressions" => opts.expressions = false,
                     "--expression" => {
                         opts.expression = oxy_io::expression::Expression::parse(it.next().ok_or("--expression needs a name, e.g. smile or mouth-open:0.5")?)?;
+                    }
+                    "--gaze" => {
+                        let value = it.next().ok_or("--gaze expects YAW,PITCH in degrees")?;
+                        gaze = Some(oxy_io::expression::parse_gaze(value)?);
                     }
                     "--texture-size" => {
                         opts.texture_size = it.next().and_then(|v| v.parse().ok()).ok_or("--texture-size needs a number")?;
@@ -223,6 +228,9 @@ fn run(args: &[String]) -> Result<(), String> {
                     kv => params.push(kv),
                 }
             }
+            if let Some([yaw, pitch]) = gaze {
+                opts.expression.set_gaze(yaw, pitch);
+            }
             let values = parse_params(&a, &params)?;
             let (worn, hidden) = assemble_clothing(&a, &values, wear.copied(), wardrobe.copied())?;
             let f = File::create(out).map_err(|e| format!("{out}: {e}"))?;
@@ -233,7 +241,7 @@ fn run(args: &[String]) -> Result<(), String> {
             );
         }
         _ => {
-            return Err("usage: oxy import-makehuman <data dir> <out.oxyb> | info <bundle> | wardrobe <bundle> | expressions <bundle> | export <bundle> <out.glb> [--tpose] [--no-skeleton] [--blendshapes] [--no-textures] [--no-eyes] [--expression smile,mouth-open:0.4] [--no-expressions] [--texture-size N] [--morphs DIR] [--wear tee,pants:0.8,hair] [--wardrobe DIR] [--accessory FILE.obj] [param=value ...] | inspect-cc <native file> | extract-cc-rig <avatar.ccAvatar> <rigged.oxyb> | extract-cc-body <avatar.ccAvatar> <body.oxyb> | extract-cc-sculpt <avatar.ccAvatar> <sculpt.oxyb> | plugin <bundle> <script.py or folder> [--cc-python] [--open project.oxyc] [--morphs DIR] [-- args ...] | send-oxybrush <bundle> <out.oxb> [param=value ...] | import-oxybrush <bundle> <in.oxb> [--save-morphs DIR]".into())
+            return Err("usage: oxy import-makehuman <data dir> <out.oxyb> | info <bundle> | wardrobe <bundle> | expressions <bundle> | export <bundle> <out.glb> [--tpose] [--no-skeleton] [--blendshapes] [--no-textures] [--no-eyes] [--expression smile,mouth-open:0.4] [--gaze YAW,PITCH] [--no-expressions] [--texture-size N] [--morphs DIR] [--wear tee,pants:0.8,hair] [--wardrobe DIR] [--accessory FILE.obj] [param=value ...] | inspect-cc <native file> | extract-cc-rig <avatar.ccAvatar> <rigged.oxyb> | extract-cc-body <avatar.ccAvatar> <body.oxyb> | extract-cc-sculpt <avatar.ccAvatar> <sculpt.oxyb> | plugin <bundle> <script.py or folder> [--cc-python] [--open project.oxyc] [--morphs DIR] [-- args ...] | send-oxybrush <bundle> <out.oxb> [param=value ...] | import-oxybrush <bundle> <in.oxb> [--save-morphs DIR]".into())
         }
     }
     Ok(())
