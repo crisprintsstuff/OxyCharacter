@@ -57,7 +57,7 @@ from the repository root.
   and notes to the release. Manual runs upload packages to the Actions run.
   Windows: an Inno Setup per-user installer (Start Menu group and
   uninstaller) and a portable zip. macOS: one universal disk image (arm64 and
-  x86_64). Linux: a tar.gz and an AppImage. `SHA256SUMS.txt` covers the
+  x86_64). Linux: a tar.gz, an AppImage, and a Flatpak built from the verified archive. `SHA256SUMS.txt` covers the
   archives. The release body is `docs/release-notes/<tag>.md`. A tag whose
   name contains `-alpha`, `-beta` or `-rc` is a pre-release.
 - **Signing is optional.** Developer ID signing and notarization run only

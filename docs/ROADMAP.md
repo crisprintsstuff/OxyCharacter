@@ -1,6 +1,6 @@
 # OxyCharacter roadmap
 
-**Last updated:** 2026-12-02 (published-release workflow, v0.0.2-alpha, and Windows editor launch fix) · **Version:** 0.0.2-alpha
+**Last updated:** 2026-12-02 (Linux Flatpak, published-release workflow, v0.0.2-alpha, and Windows editor launch fix) · **Version:** 0.0.2-alpha
 
 Status of each milestone, what's left, and what comes next. Design and
 algorithms behind them are in [PLAN.md](PLAN.md); decisions in [adr/](adr/).

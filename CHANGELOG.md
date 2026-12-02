@@ -6,13 +6,11 @@ development branch. Publishing a version starts the build for its GitHub Release
 
 ## [Unreleased]
 
-### Changed
-- Publishing a GitHub Release builds and attaches the packages, checksums
-  and notes. The workflow checks the tag against the workspace version.
-
 ## [0.0.2-alpha] — 2026-12-02
 
 ### Added
+- Linux Flatpak packages include the editor, CLI, character bundle, and
+  plugin SDK.
 - **File → Send to OxyBrush Beta** opens a linked sculpting copy in the Beta
   app. Use **Send back to OxyCharacter** in Brush to review morphs and
   accessories in the sending document.
@@ -48,6 +46,10 @@ development branch. Publishing a version starts the build for its GitHub Release
 - Click a bone in the Pose viewport and drag a colored rotation ring. Each
   drag is one undo step.
 - Optional desktop shortcut in the Windows setup wizard.
+
+### Changed
+- Publishing a GitHub Release builds and attaches the packages, checksums
+  and notes. The workflow checks the tag against the workspace version.
 
 ### Fixed
 - Windows desktop builds open the editor without a console window.
