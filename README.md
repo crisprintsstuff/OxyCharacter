@@ -3,7 +3,7 @@
 A clean-room, Rust-native parametric 3D character creator: shape a base human
 with sliders, auto-refit its skeleton, dress it, and export rigged glTF.
 
-![Editor](docs/images/editor-full-body.png)
+![OxyCharacter's Morph workspace with a dressed starter character](docs/images/editor-morph.png)
 
 - **[docs/ROADMAP.md](docs/ROADMAP.md)** — status, next milestones, known gaps
 - **[docs/PLAN.md](docs/PLAN.md)** — scope, architecture and algorithms
@@ -11,19 +11,22 @@ with sliders, auto-refit its skeleton, dress it, and export rigged glTF.
 
 ## Download
 
-Prebuilt packages are published on [GitHub Releases](https://github.com/crisprintsstuff/OxyCharacter/releases) when a `v*` tag is pushed. The current version is **v0.0.2-alpha** ([notes](docs/release-notes/v0.0.2-alpha.md)). Use it rather than v0.0.1-alpha, whose Linux packages need glibc 2.43 and don't start on most current distributions.
+Get prebuilt packages from [GitHub Releases](https://github.com/crisprintsstuff/OxyCharacter/releases).
+The [v0.0.2-alpha notes](docs/release-notes/v0.0.2-alpha.md) cover the current
+source tree, including the redesigned workspaces, reusable shapes and poses,
+supported avatar import, and the OxyBrush Beta round trip.
 
-Each archive contains the editor (`oxycharacter`), the CLI (`oxy`), the CC0 character bundle, and the licence files. The programs do not download the bundle. `SHA256SUMS.txt` on the release lists the checksums.
-
-| Platform | File |
+| Platform | Package |
 |---|---|
-| Windows setup (Start Menu and optional desktop shortcut) | `OxyCharacter-v0.0.2-alpha-windows-x86_64-setup.exe` |
-| Windows, portable zip | `OxyCharacter-v0.0.2-alpha-windows-x86_64.zip` |
-| macOS, Apple Silicon and Intel | `OxyCharacter-v0.0.2-alpha-macos-universal.dmg` |
-| Linux x86_64 archive | `OxyCharacter-v0.0.2-alpha-linux-x86_64.tar.gz` |
-| Linux x86_64 AppImage | `OxyCharacter-v0.0.2-alpha-linux-x86_64.AppImage` |
+| Windows x86_64 | Setup executable or portable ZIP |
+| macOS, Apple Silicon and Intel | Universal DMG |
+| Linux x86_64 | AppImage or portable tar.gz |
 
-**Windows.** Run the setup exe for a per-user install (no administrator prompt), a Start Menu entry, optional desktop shortcut and an uninstaller. Projects then live in `%APPDATA%\OxyCharacter`. Or unzip the portable zip and run `oxycharacter.exe`; that folder has a `portable` marker, so projects stay in a `user` directory next to the exe. From any directory: `oxy info makehuman.oxyb`.
+Each package includes the editor, the `oxy` command-line tool, the CC0
+character bundle and licence files. Use `SHA256SUMS.txt` on the release to
+verify the downloads.
+
+**Windows.** Run Setup for a per-user install, a Start Menu entry and an optional desktop shortcut. Projects live in `%APPDATA%\OxyCharacter`. For a portable install, extract the ZIP and run `oxycharacter.exe`. Projects stay in the `user` folder beside the executable. Starting with v0.0.2-alpha, launching the editor opens just its window. Run `oxy.exe` from a terminal for command-line tasks.
 
 **macOS.** Open the disk image and drag **OxyCharacter** to Applications. The command-line tool is `OxyCharacter.app/Contents/MacOS/oxy`. Builds are ad-hoc signed unless the project has configured Developer ID secrets, so Gatekeeper will block a downloaded app the first time. Right-click the app, choose **Open**, then **Open** again. Or, in Terminal:
 
@@ -33,7 +36,7 @@ xattr -dr com.apple.quarantine /Applications/OxyCharacter.app
 
 **Linux.** Extract the tar.gz and run `./oxycharacter`. The archive is portable (`user/` beside the binaries). The AppImage launches the editor; `./OxyCharacter-v0.0.2-alpha-linux-x86_64.AppImage oxy info makehuman.oxyb` runs the CLI. The AppImage stores projects under `$XDG_DATA_HOME/oxycharacter` or `~/.local/share/oxycharacter`.
 
-You need a Vulkan driver. Linux packages need glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 and later). The packages were built on GitHub-hosted runners and the Linux editor was smoked under lavapipe; a Windows or macOS desktop GPU has not been tried.
+You need a Vulkan driver. The v0.0.2-alpha Linux packages need glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 and later). The packages were built on GitHub-hosted runners and the Linux editor was smoked under lavapipe; a Windows or macOS desktop GPU has not been tried.
 
 ## Quick start
 
@@ -82,7 +85,7 @@ or choose **Edit › Reset all morphs**, then set the captured slider to 1.
 The capture includes the fitted skeleton. Pose, expression, materials and
 clothing stay separate. Active captured morphs travel with saved projects.
 
-![Pose workspace with the viewport skeleton and inspector](docs/images/workspace-pose.jpg)
+![Pose workspace with the skeleton overlay and bone controls](docs/images/pose-wave-skeleton.png)
 
 - **Shelf:** body presets (procedural silhouette cards), skin-tone swatches
   plus a custom color, the **wardrobe** (clothing and hair) and OxyBrush
@@ -188,6 +191,8 @@ The [plugin guide](docs/PLUGINS.md) covers the OxyCharacter SDK and the
 optional Character Creator Python adapter. Use **Plugins → Run Character
 Creator Python…** for scripts that query the active avatar or skeleton.
 
+## Importing Character Creator avatars
+
 Open supported Character Creator `.ccAvatar` files with **File → Open…**
 or `oxycharacter --open avatar.ccAvatar`. The recovered mesh and rig open
 in **Pose**. Save as `.oxyc` to keep the body, rig and pose edits in one
@@ -264,8 +269,6 @@ back from OxyBrush.
   or turn it off for a static posed mesh. Sculpts can be baked or exported as
   named **blendshapes**. The CLI can export a preset with `oxy export ... --pose Wave`.
 
-![Wave pose with the skeleton overlay](docs/images/pose-wave-skeleton.png)
-
 Exports pass the Khronos glTF validator with no errors or warnings, and load
 and deform in three.js. The same files were imported headless in **Blender
 4.0.2** and **Godot 4.7.2** (`tools/check-gltf-engines`): static mesh,
@@ -324,7 +327,7 @@ These screenshots show the import review and the resulting morph and accessory.
 
 ![A sculpt coming back from OxyBrush](docs/images/oxybrush-live-loop.png)
 
-![Imported morph slider and accessory](docs/images/oxybrush-imported.png)
+![Imported sculpt slider and cube accessory](docs/images/oxybrush-imported.png)
 
 Headless equivalents:
 

@@ -12,6 +12,8 @@
 //!              [--screenshot out.png [--frames N]]
 //! ```
 
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod bridge;
 mod clothing;
 mod commands;

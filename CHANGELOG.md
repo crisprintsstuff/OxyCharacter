@@ -6,9 +6,7 @@ development branch. Publishing a version is a git tag; see
 
 ## [Unreleased]
 
-### Fixed
-- GLB export carries the Face workspace's eye gaze with or without a skeleton.
-  CLI exports accept `--gaze YAW,PITCH`.
+## [0.0.2-alpha] — 2026-12-02
 
 ### Added
 - **File → Send to OxyBrush Beta** opens a linked sculpting copy in the Beta
@@ -48,6 +46,9 @@ development branch. Publishing a version is a git tag; see
 - Optional desktop shortcut in the Windows setup wizard.
 
 ### Fixed
+- Windows desktop builds open the editor without a console window.
+- GLB export carries the Face workspace's eye gaze with or without a skeleton.
+  CLI exports accept `--gaze YAW,PITCH`.
 - Reduce neck and underarm pinching in raised-arm poses with smoother
   starter-body skin weights.
 - Keep the viewport steady when moving across morph sliders. The toolbar’s
@@ -59,10 +60,6 @@ development branch. Publishing a version is a git tag; see
 - Build the Windows portable package as a ZIP and validate it with a ZIP
   reader before release. This restores Windows extraction and OxyStudio
   installation.
-
-## [0.0.2-alpha] — 2026-11-10
-
-### Fixed
 - Linux packages are built on Ubuntu 24.04 instead of the newest runner, so
   they need glibc 2.39 rather than 2.43. The v0.0.1-alpha Linux tar.gz and
   AppImage did not start on Ubuntu 24.04 or other current distributions.
