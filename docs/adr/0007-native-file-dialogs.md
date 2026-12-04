@@ -13,8 +13,10 @@ folder they used.
 
 - **Ask the OS first.** The editor uses the `rfd` crate's async file dialog
   (XDG desktop portal on Linux, the system panels on Windows and macOS). The
-  future is polled from the UI thread, so Bevy and egui keep drawing while
-  the chooser is open.
+  UI system runs on Bevy’s main thread so it can use Winit's primary
+  window as the panel parent. The first poll happens on the next UI frame,
+  after the File menu closes. Bevy and egui continue drawing while the
+  chooser is open. A session without a Winit window uses the typed path.
 - **Filters and starting folders.** Projects are `.oxyc`, OxyBrush imports
   are `.oxb`, exports are `.glb`. Open starts in the most recent project's
   folder, Save as in the current file's folder, export in `exports/`, import

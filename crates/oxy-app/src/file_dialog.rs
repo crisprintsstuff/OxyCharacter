@@ -12,6 +12,7 @@ use std::sync::{Mutex, OnceLock};
 use std::task::Poll;
 use std::time::{Duration, Instant};
 
+use bevy::{prelude::Entity, winit::WINIT_WINDOWS};
 use bevy_egui::egui::{self, RichText, Vec2};
 
 use crate::document::{After, PathDialog};
@@ -336,7 +337,11 @@ fn prepare_directory(dir: &Path) -> PathBuf {
     std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf())
 }
 
-fn native_future(kind: PathDialog, loc: DialogLocation) -> DialogFuture {
+fn native_future(
+    kind: PathDialog,
+    loc: DialogLocation,
+    dialog: rfd::AsyncFileDialog,
+) -> DialogFuture {
     let title = kind.title().to_owned();
     let filter = kind.filter_name().to_owned();
     let ext = kind.extension().to_owned();
@@ -344,9 +349,7 @@ fn native_future(kind: PathDialog, loc: DialogLocation) -> DialogFuture {
     let dir = loc.directory;
     let name = loc.file_name;
     Box::pin(async move {
-        let dialog = rfd::AsyncFileDialog::new()
-            .set_title(&title)
-            .set_directory(&dir);
+        let dialog = dialog.set_title(&title).set_directory(&dir);
         let dialog = if kind == PathDialog::Open {
             dialog
                 .add_filter("Projects and avatars", &["oxyc", "ccAvatar", "ccavatar"])
@@ -383,7 +386,7 @@ fn open_typed(ed: &mut Editor, kind: PathDialog) {
 }
 
 /// Start a native dialog, or the typed one when this session can't show one.
-pub fn launch(ed: &mut Editor, kind: PathDialog, files: &mut FileDialogState) {
+fn launch(ed: &mut Editor, kind: PathDialog, files: &mut FileDialogState, parent: Option<Entity>) {
     let busy = files
         .native
         .lock()
@@ -399,23 +402,41 @@ pub fn launch(ed: &mut Editor, kind: PathDialog, files: &mut FileDialogState) {
         open_typed(ed, kind);
         return;
     }
+    // Called from the main-thread UI system. In AppKit a known parent
+    // allows rfd to start an asynchronous sheet on the editor window.
+    let dialog = parent.and_then(|entity| {
+        WINIT_WINDOWS.with_borrow(|windows| {
+            let window = windows.get_window(entity)?;
+            Some(rfd::AsyncFileDialog::new().set_parent(&**window))
+        })
+    });
+    let Some(dialog) = dialog else {
+        open_typed(ed, kind);
+        return;
+    };
     let mut loc = location_for_editor(ed, kind);
     loc.directory = prepare_directory(&loc.directory);
     let status = kind.pending_status().to_owned();
     *files.native.lock().unwrap_or_else(|e| e.into_inner()) = Some(NativeDialog {
         kind,
         started: Instant::now(),
-        fut: native_future(kind, loc),
+        fut: native_future(kind, loc, dialog),
     });
     ed.status = status;
 }
 
 /// Turn a `dialog_request` (menu, shortcut, or "save before closing") into a dialog.
-pub fn take_request(ed: &mut Editor, files: &mut FileDialogState) {
+pub fn take_request(
+    ctx: &egui::Context,
+    ed: &mut Editor,
+    files: &mut FileDialogState,
+    window: Option<Entity>,
+) {
     let Some(kind) = ed.session.as_mut().and_then(|s| s.dialog_request.take()) else {
         return;
     };
-    launch(ed, kind, files);
+    launch(ed, kind, files, window);
+    ctx.request_repaint();
 }
 
 fn apply(ed: &mut Editor, kind: PathDialog, path: PathBuf, export_path: &mut Option<PathBuf>) {
