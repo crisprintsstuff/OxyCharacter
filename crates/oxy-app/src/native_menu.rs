@@ -20,7 +20,7 @@ use crate::{
     scene::Orbit,
     ui::{RightMode, UiState},
 };
-use oxy_plugin::ScriptMode;
+use oxy_plugin::runner::ScriptMode;
 
 thread_local! {
     static NATIVE: RefCell<Option<NativeMenu>> = const { RefCell::new(None) };
