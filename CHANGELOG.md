@@ -6,6 +6,11 @@ development branch. Publishing a version starts the build for its GitHub Release
 
 ## [Unreleased]
 
+### Fixed
+
+- Open Save As and other native file choosers from the main thread with the
+  editor window as their parent. The File menu closes before the chooser opens.
+
 ## [0.0.2-alpha] — 2026-12-02
 
 ### Added

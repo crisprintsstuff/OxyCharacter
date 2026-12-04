@@ -234,7 +234,8 @@ Open, Save as, glTF export and Import .oxb use the system file dialog when the
 desktop provides one (an XDG file chooser on Linux), with filters for `.oxyc`,
 `.oxb` and `.glb`. Open starts in the most recent project's folder, Save as
 in the current file's folder, export in `exports/`, and import in
-`user/oxybrush/` when that folder exists. **Open recent** stays in the File
+`user/oxybrush/` when that folder exists. On macOS the chooser opens as a
+sheet attached to the OxyCharacter window. **Open recent** stays in the File
 menu. If there is no native dialog (a headless session, or Linux without the
 portal), the same actions use a small path field that still lists recent
 projects. `OXY_FILE_DIALOG=fallback` forces that field; `=native` forces the

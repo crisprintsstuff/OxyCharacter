@@ -1354,9 +1354,15 @@ pub(crate) fn request_dialog(ed: &mut Editor, kind: PathDialog) {
 }
 
 /// Drive native and typed file dialogs. Call once per frame from the chrome.
-pub(crate) fn service_dialogs(ctx: &egui::Context, ed: &mut Editor, state: &mut UiState) {
-    file_dialog::take_request(ed, &mut state.dialogs);
+pub(crate) fn service_dialogs(
+    ctx: &egui::Context,
+    ed: &mut Editor,
+    state: &mut UiState,
+    window: Option<bevy::prelude::Entity>,
+) {
+    // Give the menu frame time to finish before opening an OS panel.
     file_dialog::poll_native(ctx, ed, &mut state.dialogs, &mut state.export_path);
+    file_dialog::take_request(ctx, ed, &mut state.dialogs, window);
     file_dialog::draw_typed(ctx, ed, &mut state.export_path);
 }
 

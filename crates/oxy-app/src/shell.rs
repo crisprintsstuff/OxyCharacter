@@ -9,7 +9,7 @@
 //! [`rail`]. To add a mode, extend [`crate::ui::RightMode`] and the matches
 //! in [`mode_switch`], [`tool_options`] and [`right_stack`].
 
-use bevy::prelude::*;
+use bevy::{ecs::system::NonSendMarker, prelude::*, window::PrimaryWindow};
 use bevy_egui::{egui, EguiContexts};
 use egui::{Color32, Margin, RichText, Stroke};
 
@@ -23,6 +23,9 @@ use crate::ui::{self, LeftTab, MaterialSection, RightMode, UiState};
 
 #[allow(clippy::too_many_arguments)]
 pub fn ui_system(
+    // The native file picker uses AppKit and Winit's main-thread windows.
+    _main_thread: NonSendMarker,
+    primary_window: Query<Entity, With<PrimaryWindow>>,
     mut contexts: EguiContexts,
     mut editor: ResMut<Editor>,
     mut state: ResMut<UiState>,
@@ -91,7 +94,7 @@ pub fn ui_system(
     ui::bridge_windows(&ctx, ed);
     ui::document_windows(&ctx, ed);
     crate::plugins::window(&ctx, &mut state.plugins);
-    ui::service_dialogs(&ctx, ed, &mut state);
+    ui::service_dialogs(&ctx, ed, &mut state, primary_window.single().ok());
     commands::show(&ctx, ed, &mut state, &mut orbit, height.0);
     ui::name_dialog(&ctx, ed, &mut state);
     ui::delete_pose_dialog(&ctx, ed, &mut state);
@@ -281,6 +284,7 @@ fn file_menu(ui: &mut egui::Ui, ed: &mut Editor) {
             .add(egui::Button::new("Open…").shortcut_text("Ctrl+O"))
             .clicked()
         {
+            ui.close();
             ui::request_dialog(ed, PathDialog::Open);
         }
         let recent = ed.session().recent.clone();
@@ -297,12 +301,14 @@ fn file_menu(ui: &mut egui::Ui, ed: &mut Editor) {
             .add(egui::Button::new("Save").shortcut_text("Ctrl+S"))
             .clicked()
         {
+            ui.close();
             ed.save_or_ask();
         }
         if ui
             .add(egui::Button::new("Save as…").shortcut_text("Ctrl+Shift+S"))
             .clicked()
         {
+            ui.close();
             ui::request_dialog(ed, PathDialog::SaveAs);
         }
         ui.separator();
@@ -313,10 +319,12 @@ fn file_menu(ui: &mut egui::Ui, ed: &mut Editor) {
             ed.send_to_oxybrush(BrushChannel::Beta);
         }
         if ui.button("Import OxyBrush file (.oxb)…").clicked() {
+            ui.close();
             ui::request_dialog(ed, PathDialog::ImportOxb);
         }
         ui.separator();
         if ui.button("Export glTF (.glb)…").clicked() {
+            ui.close();
             ui::request_dialog(ed, PathDialog::Export);
         }
         ui.separator();
@@ -1289,4 +1297,17 @@ fn about_window(ctx: &egui::Context, ed: &Editor, open: &mut bool) {
                     .color(TEXT_DIM),
             );
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::{IntoSystem, System};
+
+    #[test]
+    fn native_file_dialog_ui_runs_on_the_main_thread() {
+        let mut system = IntoSystem::<(), (), _>::into_system(ui_system);
+        system.initialize(&mut World::new());
+        assert!(!system.is_send());
+    }
 }
