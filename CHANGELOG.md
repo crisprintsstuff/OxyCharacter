@@ -6,6 +6,12 @@ development branch. Publishing a version starts the build for its GitHub Release
 
 ## [Unreleased]
 
+### Changed
+
+- Match OxyBrush's window header. Windows and Linux put menus and window
+  buttons on one row. macOS uses a native menu bar and title bar. Workspace
+  tabs sit on the right, with Shelf and Inspector on the tools row.
+
 ### Fixed
 
 - Open Save As and other native file choosers from the main thread with the

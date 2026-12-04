@@ -46,6 +46,19 @@ left column plus right-hand tree no longer matches the family mockup.
   vignette, a floor disc and a grid. The corner gizmo is drawn in screen
   space from the orbit camera.
 
+## Window chrome
+
+The platform behavior follows [OxyBrush's title bar RFC](https://github.com/crisprintsstuff/OxyBrush-Beta/blob/main/docs/rfcs/0028-unified-title-bar.md).
+On Windows and Linux the top row includes the menu, document title, command
+search, and window buttons. Bevy handles window move, resize, minimize, and
+maximize requests. Close uses the same unsaved-changes prompt as File > Quit.
+
+macOS keeps its native title bar. The main-thread UI installs menus through
+`muda`. File actions and workspace actions use the existing editor commands.
+Menu events wake the Bevy event loop. The File menu owns Cmd+N, Cmd+O, Cmd+S,
+and Cmd+Shift+S on macOS. Undo and Redo remain part of the editor's keyboard
+handling so text fields can receive them.
+
 ## Consequences
 
 - A future OxyBrush theme change should edit these tokens (or the shared

@@ -148,7 +148,7 @@ impl Session {
 
     pub fn title(&self, dirty: bool) -> String {
         let name = self.document_name();
-        format!("OxyCharacter — {name}{}", if dirty { " *" } else { "" })
+        format!("{name}{} — OxyCharacter", if dirty { " *" } else { "" })
     }
 }
 
@@ -1373,7 +1373,8 @@ mod tests {
         let path = dir.join("hero.oxyc");
         assert!(ed.save_project(&path));
         assert!(!ed.has_unsaved_changes());
-        assert_eq!(ed.session().title(false), "OxyCharacter — hero.oxyc");
+        assert_eq!(ed.session().title(false), "hero.oxyc — OxyCharacter");
+        assert_eq!(ed.session().title(true), "hero.oxyc * — OxyCharacter");
 
         ed.new_document();
         assert!(ed.expression.is_neutral());
