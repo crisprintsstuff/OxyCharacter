@@ -76,12 +76,17 @@ Linux without a GPU: `Xvfb :99 & DISPLAY=:99 VK_ICD_FILENAMES=/usr/share/vulkan/
 
 ## Editor
 
-The editor uses OxyBrush Beta's dark workspace chrome. **Morph**, **Face**,
-**Material**, **Pose** and **Export** have their own tabs beneath the menu bar.
-The next row holds the workspace’s controls. Use **Shelf** and **Inspector**
-on the workspace bar to hide or show those panels. The inspector scrolls as
-a single panel in short windows. Collapse **Browse** to get straight to the
-properties. The shelf leaves room for the viewport.
+The header follows OxyBrush Beta. On Windows and Linux the menus, project
+title, command search, and window buttons share one row. Drag the open area
+around the title to move the window, or double-click it to maximize and
+restore. On macOS the menus are in the system menu bar and the window keeps
+its native title and traffic-light buttons.
+
+Undo and Redo sit on the left of the workspace row, with **Morph**, **Face**,
+**Material**, **Pose** and **Export** on the right. The following row holds
+the active workspace’s controls and the **Shelf** and **Inspector** toggles.
+The inspector scrolls as a single panel in short windows. Collapse **Browse**
+to get straight to the properties.
 
 Open **Find command** with **Ctrl+K** (**Cmd+K** on macOS). Type to filter,
 use **↑** and **↓** to select a command, and press **Enter** to run it. In

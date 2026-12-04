@@ -22,7 +22,7 @@ pub struct Palette {
 }
 
 #[derive(Clone, Copy)]
-enum Action {
+pub(crate) enum Action {
     New,
     Dialog(PathDialog),
     Save,
@@ -80,7 +80,7 @@ const COMMANDS: &[(&str, Action)] = &[
 ];
 
 impl Action {
-    fn enabled(self, ed: &Editor) -> bool {
+    pub(crate) fn enabled(self, ed: &Editor) -> bool {
         match self {
             Self::Undo => ed.session().history.undo_label().is_some(),
             Self::Redo => ed.session().history.redo_label().is_some(),
@@ -91,7 +91,7 @@ impl Action {
         }
     }
 
-    fn run(self, ed: &mut Editor, state: &mut UiState, orbit: &mut Orbit, height: f32) {
+    pub(crate) fn run(self, ed: &mut Editor, state: &mut UiState, orbit: &mut Orbit, height: f32) {
         match self {
             Self::New => ed.request(After::New),
             Self::Dialog(kind) => ui::request_dialog(ed, kind),

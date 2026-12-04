@@ -21,10 +21,14 @@ mod document;
 mod editor;
 mod file_dialog;
 mod look;
+#[cfg(target_os = "macos")]
+mod native_menu;
 mod plugins;
 mod scene;
 mod shell;
 mod theme;
+#[cfg(not(target_os = "macos"))]
+mod title_bar;
 mod ui;
 mod viewport_pose;
 mod wardrobe_ui;
@@ -393,6 +397,12 @@ fn main() -> ExitCode {
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "OxyCharacter".into(),
+                decorations: cfg!(target_os = "macos"),
+                resize_constraints: bevy::window::WindowResizeConstraints {
+                    min_width: 560.0,
+                    min_height: 380.0,
+                    ..default()
+                },
                 resolution: WindowResolution::new(args.size.0, args.size.1),
                 ..default()
             }),

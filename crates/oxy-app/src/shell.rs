@@ -15,7 +15,9 @@ use egui::{Color32, Margin, RichText, Stroke};
 
 use crate::bridge::BrushChannel;
 use crate::commands;
-use crate::document::{After, PathDialog};
+#[cfg(not(target_os = "macos"))]
+use crate::document::After;
+use crate::document::PathDialog;
 use crate::editor::Editor;
 use crate::scene::{CharacterHeight, Orbit, ViewportRect};
 use crate::theme::{self, Icon, ACCENT, BAR, BORDER, CANVAS, RAIL, TEXT, TEXT_DIM, TOOL_BAR};
@@ -25,7 +27,12 @@ use crate::ui::{self, LeftTab, MaterialSection, RightMode, UiState};
 pub fn ui_system(
     // The native file picker uses AppKit and Winit's main-thread windows.
     _main_thread: NonSendMarker,
-    primary_window: Query<Entity, With<PrimaryWindow>>,
+    #[cfg(target_os = "macos")] primary_window: Query<Entity, With<PrimaryWindow>>,
+    #[cfg(not(target_os = "macos"))] mut primary_window: Query<
+        (Entity, &mut Window),
+        With<PrimaryWindow>,
+    >,
+    #[cfg(target_os = "macos")] proxy: Res<bevy::winit::EventLoopProxyWrapper>,
     mut contexts: EguiContexts,
     mut editor: ResMut<Editor>,
     mut state: ResMut<UiState>,
@@ -74,9 +81,33 @@ pub fn ui_system(
             ui::shortcuts(&ctx, ed);
         }
     }
-    let dirty = ed.has_unsaved_changes();
-
-    top_bar(&mut root, ed, &mut state, &mut orbit, height.0, dirty);
+    #[cfg(target_os = "macos")]
+    let parent = {
+        crate::native_menu::service(&proxy, ed, &mut state, &mut orbit, height.0);
+        primary_window.single().ok()
+    };
+    #[cfg(not(target_os = "macos"))]
+    let parent = primary_window
+        .single_mut()
+        .ok()
+        .map(|(entity, mut window)| {
+            let maximized = bevy::winit::WINIT_WINDOWS.with_borrow(|windows| {
+                windows
+                    .get_window(entity)
+                    .is_some_and(|window| window.is_maximized())
+            });
+            top_bar(
+                &mut root,
+                ed,
+                &mut state,
+                &mut orbit,
+                height.0,
+                &mut window,
+                maximized,
+            );
+            crate::title_bar::resize_edges(&ctx, &mut window, maximized);
+            entity
+        });
     workspace_bar(&mut root, ed, &mut state);
     tool_options(&mut root, ed, &mut state, &mut orbit, height.0);
     status_bar(&mut root, ed, &state, height.0, &time);
@@ -94,7 +125,7 @@ pub fn ui_system(
     ui::bridge_windows(&ctx, ed);
     ui::document_windows(&ctx, ed);
     crate::plugins::window(&ctx, &mut state.plugins);
-    ui::service_dialogs(&ctx, ed, &mut state, primary_window.single().ok());
+    ui::service_dialogs(&ctx, ed, &mut state, parent);
     commands::show(&ctx, ed, &mut state, &mut orbit, height.0);
     ui::name_dialog(&ctx, ed, &mut state);
     ui::delete_pose_dialog(&ctx, ed, &mut state);
@@ -132,42 +163,59 @@ pub fn ui_system(
     Ok(())
 }
 
+#[cfg(not(target_os = "macos"))]
 fn top_bar(
     root: &mut egui::Ui,
     ed: &mut Editor,
     state: &mut UiState,
     orbit: &mut Orbit,
     height: f32,
-    dirty: bool,
+    window: &mut Window,
+    maximized: bool,
 ) {
     egui::Panel::top("menu")
         .show_separator_line(false)
-        .frame(theme::bar_frame(BAR))
+        .frame(theme::bar_frame(BAR).inner_margin(Margin::symmetric(8, 2)))
         .show(root, |ui| {
             let (full, _) = ui
-                .allocate_exact_size(egui::vec2(ui.available_width(), 29.0), egui::Sense::empty());
-            let split = full.right() - 170.0;
-            let (left, right) = split_bar(full, split);
+                .allocate_exact_size(egui::vec2(ui.available_width(), 27.0), egui::Sense::empty());
+            let wide = full.width() >= 820.0;
+            let menu_width = if wide { 402.0 } else { 74.0 };
+            let left = egui::Rect::from_min_size(full.min, egui::vec2(menu_width, full.height()));
+            let right =
+                egui::Rect::from_min_max(egui::pos2(full.right() - 312.0, full.top()), full.max);
+            let mut right_ui = row_ui(ui, right, egui::Layout::right_to_left(egui::Align::Center));
+            if crate::title_bar::buttons(&mut right_ui, window, maximized) {
+                ed.request(After::Quit);
+            }
+            find_command(&mut right_ui, state);
             let mut left_ui = row_ui(ui, left, egui::Layout::left_to_right(egui::Align::Center));
-            brand(&mut left_ui, dirty);
-            left_ui.separator();
-            if left.width() >= 590.0 {
+            if wide {
                 egui::MenuBar::new().ui(&mut left_ui, |ui| menus(ui, ed, state, orbit, height));
             } else {
                 egui::containers::menu::MenuButton::new("Menu").ui(&mut left_ui, |ui| {
                     menus(ui, ed, state, orbit, height);
                 });
             }
-            let mut right_ui = row_ui(ui, right, egui::Layout::right_to_left(egui::Align::Center));
-            if right_ui
-                .add(egui::Button::new("Find command").shortcut_text(commands::SHORTCUT))
-                .on_hover_text("Search OxyCharacter commands and workspaces")
-                .clicked()
-            {
-                commands::open(state);
-            }
+            let title_area = egui::Rect::from_min_max(
+                egui::pos2(left.right() + 4.0, full.top()),
+                egui::pos2(right.left() - 4.0, full.bottom()),
+            );
+            let dirty = ed.has_unsaved_changes();
+            let title = ed.session().title(dirty);
+            crate::title_bar::title(ui, title_area, &title, window, maximized);
             hairline(ui, BORDER);
         });
+}
+
+fn find_command(ui: &mut egui::Ui, state: &mut UiState) {
+    if ui
+        .add(egui::Button::new("Find command").shortcut_text(commands::SHORTCUT))
+        .on_hover_text("Search OxyCharacter commands and workspaces")
+        .clicked()
+    {
+        commands::open(state);
+    }
 }
 
 fn split_bar(full: egui::Rect, split: f32) -> (egui::Rect, egui::Rect) {
@@ -184,37 +232,22 @@ fn row_ui(ui: &mut egui::Ui, rect: egui::Rect, layout: egui::Layout) -> egui::Ui
 fn workspace_bar(root: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
     egui::Panel::top("workspaces")
         .show_separator_line(false)
-        .frame(theme::bar_frame(BAR))
+        .frame(theme::bar_frame(BAR).inner_margin(Margin::symmetric(8, 2)))
         .show(root, |ui| {
             let (full, _) = ui
                 .allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::empty());
-            let (left, right) = split_bar(full, full.right() - 242.0);
-            let mut workspace = row_ui(ui, left, egui::Layout::left_to_right(egui::Align::Center));
+            let (left, right) = split_bar(full, full.left() + 240.0);
+            let mut tools = row_ui(ui, left, egui::Layout::left_to_right(egui::Align::Center));
+            history_tools(&mut tools, ed);
+            #[cfg(target_os = "macos")]
+            find_command(&mut tools, state);
+            let mut workspace = row_ui(ui, right, egui::Layout::right_to_left(egui::Align::Center));
             mode_switch(&mut workspace, state);
-            let mut tools = row_ui(ui, right, egui::Layout::right_to_left(egui::Align::Center));
-            trailing_tools(&mut tools, ed, state);
             hairline(ui, BORDER);
         });
 }
 
-/// Brand cluster: mark, wordmark, unsaved dot.
-fn brand(ui: &mut egui::Ui, dirty: bool) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::hover());
-    theme::brand_mark(ui.painter(), rect);
-    ui.label(
-        RichText::new("OxyCharacter")
-            .strong()
-            .size(14.0)
-            .color(TEXT),
-    );
-    if dirty {
-        let (dot, resp) = ui.allocate_exact_size(egui::vec2(10.0, 16.0), egui::Sense::hover());
-        ui.painter().circle_filled(dot.center(), 3.0, ACCENT);
-        resp.on_hover_text("Unsaved changes");
-    }
-}
-
-fn trailing_tools(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
+fn panel_tools(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
     if theme::chip(ui, "Inspector", !state.inspector_collapsed, true)
         .on_hover_text("Show or hide the workspace inspector")
         .clicked()
@@ -241,6 +274,9 @@ fn trailing_tools(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
     {
         ui::request_dialog(ed, PathDialog::ImportOxb);
     }
+}
+
+fn history_tools(ui: &mut egui::Ui, ed: &mut Editor) {
     let can_redo = ed.session().history.redo_label().is_some();
     let can_undo = ed.session().history.undo_label().is_some();
     let redo_tip = ed
@@ -253,14 +289,15 @@ fn trailing_tools(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
         .history
         .undo_label()
         .map_or_else(|| "Undo".to_string(), |l| format!("Undo {l}"));
-    if theme::icon_button(ui, Icon::Redo, redo_tip, false, can_redo).clicked() {
-        ed.redo();
-    }
     if theme::icon_button(ui, Icon::Undo, undo_tip, false, can_undo).clicked() {
         ed.undo();
     }
+    if theme::icon_button(ui, Icon::Redo, redo_tip, false, can_redo).clicked() {
+        ed.redo();
+    }
 }
 
+#[cfg(not(target_os = "macos"))]
 fn menus(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState, orbit: &mut Orbit, height: f32) {
     file_menu(ui, ed);
     edit_menu(ui, ed);
@@ -272,6 +309,7 @@ fn menus(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState, orbit: &mut Or
     help_menu(ui, state);
 }
 
+#[cfg(not(target_os = "macos"))]
 fn file_menu(ui: &mut egui::Ui, ed: &mut Editor) {
     egui::containers::menu::MenuButton::new("File").ui(ui, |ui| {
         if ui
@@ -334,6 +372,7 @@ fn file_menu(ui: &mut egui::Ui, ed: &mut Editor) {
     });
 }
 
+#[cfg(not(target_os = "macos"))]
 fn edit_menu(ui: &mut egui::Ui, ed: &mut Editor) {
     egui::containers::menu::MenuButton::new("Edit").ui(ui, |ui| {
         let undo = ed
@@ -377,6 +416,7 @@ fn edit_menu(ui: &mut egui::Ui, ed: &mut Editor) {
     });
 }
 
+#[cfg(not(target_os = "macos"))]
 fn mode_menu(ui: &mut egui::Ui, state: &mut UiState) {
     egui::containers::menu::MenuButton::new("Mode").ui(ui, |ui| {
         for mode in RightMode::ALL {
@@ -390,6 +430,7 @@ fn mode_menu(ui: &mut egui::Ui, state: &mut UiState) {
     });
 }
 
+#[cfg(not(target_os = "macos"))]
 fn window_menu(ui: &mut egui::Ui, state: &mut UiState) {
     egui::containers::menu::MenuButton::new("Window").ui(ui, |ui| {
         let mut shown = !state.shelf_collapsed;
@@ -403,6 +444,7 @@ fn window_menu(ui: &mut egui::Ui, state: &mut UiState) {
     });
 }
 
+#[cfg(not(target_os = "macos"))]
 fn viewport_menu(ui: &mut egui::Ui, ed: &mut Editor, orbit: &mut Orbit, height: f32) {
     egui::containers::menu::MenuButton::new("Viewport").ui(ui, |ui| {
         if ui.button("Frame full body").clicked() {
@@ -421,6 +463,7 @@ fn viewport_menu(ui: &mut egui::Ui, ed: &mut Editor, orbit: &mut Orbit, height: 
     });
 }
 
+#[cfg(not(target_os = "macos"))]
 fn help_menu(ui: &mut egui::Ui, state: &mut UiState) {
     egui::containers::menu::MenuButton::new("Help").ui(ui, |ui| {
         if ui.button("Keyboard shortcuts").clicked() {
@@ -448,7 +491,7 @@ fn mode_switch(ui: &mut egui::Ui, state: &mut UiState) {
             .on_hover_text("Switch workspace");
         return;
     }
-    for mode in RightMode::ALL {
+    for mode in RightMode::ALL.into_iter().rev() {
         let icon = match mode {
             RightMode::Morph => Icon::Preset,
             RightMode::Face => Icon::Head,
@@ -473,15 +516,25 @@ fn tool_options(
         .show_separator_line(false)
         .frame(theme::bar_frame(TOOL_BAR))
         .show(root, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                match state.right_mode {
-                    RightMode::Morph => morph_tools(ui, ed, state),
-                    RightMode::Material => material_tools(ui, ed),
-                    RightMode::Pose => pose_tools(ui, ed, state, orbit, height),
-                    RightMode::Face => face_tools(ui, ed, orbit, height),
-                    RightMode::Export => export_tools(ui, ed),
-                }
+            ui.horizontal_top(|ui| {
+                let workspace_width = (ui.available_width() - 222.0).max(175.0);
+                ui.allocate_ui_with_layout(
+                    egui::vec2(workspace_width, 24.0),
+                    egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        match state.right_mode {
+                            RightMode::Morph => morph_tools(ui, ed, state),
+                            RightMode::Material => material_tools(ui, ed),
+                            RightMode::Pose => pose_tools(ui, ed, state, orbit, height),
+                            RightMode::Face => face_tools(ui, ed, orbit, height),
+                            RightMode::Export => export_tools(ui, ed),
+                        }
+                    },
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    panel_tools(ui, ed, state)
+                });
             });
             hairline(ui, BORDER);
         });
@@ -1240,6 +1293,11 @@ fn help_window(ctx: &egui::Context, open: &mut bool) {
                         ("↑ / ↓", "Select a result in Find command"),
                         ("Enter", "Run the selected command"),
                     ] {
+                        let key = if cfg!(target_os = "macos") {
+                            key.replace("Ctrl+", "Cmd+")
+                        } else {
+                            key.to_owned()
+                        };
                         ui.label(RichText::new(key).color(ACCENT));
                         ui.label(action);
                         ui.end_row();
@@ -1269,6 +1327,8 @@ fn about_window(ctx: &egui::Context, ed: &Editor, open: &mut bool) {
         .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .open(open)
         .show(ctx, |ui| {
+            let (logo, _) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
+            theme::brand_mark(ui.painter(), logo);
             ui.label(RichText::new("OxyCharacter").strong().size(16.0));
             ui.label(
                 RichText::new(format!("Version {}", env!("CARGO_PKG_VERSION"))).color(TEXT_DIM),

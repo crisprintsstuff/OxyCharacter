@@ -1380,16 +1380,20 @@ pub(crate) fn shortcuts(ctx: &egui::Context, ed: &mut Editor) {
     } else if hit(Modifiers::COMMAND, Key::Z) {
         ed.undo();
     }
-    if hit(shift, Key::S) {
-        request_dialog(ed, PathDialog::SaveAs);
-    } else if hit(Modifiers::COMMAND, Key::S) {
-        ed.save_or_ask();
-    }
-    if hit(Modifiers::COMMAND, Key::O) {
-        request_dialog(ed, PathDialog::Open);
-    }
-    if hit(Modifiers::COMMAND, Key::N) {
-        ed.request(After::New);
+    // The native macOS File menu owns these accelerators.
+    #[cfg(not(target_os = "macos"))]
+    {
+        if hit(shift, Key::S) {
+            request_dialog(ed, PathDialog::SaveAs);
+        } else if hit(Modifiers::COMMAND, Key::S) {
+            ed.save_or_ask();
+        }
+        if hit(Modifiers::COMMAND, Key::O) {
+            request_dialog(ed, PathDialog::Open);
+        }
+        if hit(Modifiers::COMMAND, Key::N) {
+            ed.request(After::New);
+        }
     }
 }
 

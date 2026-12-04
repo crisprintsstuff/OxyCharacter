@@ -299,7 +299,8 @@ pub fn plugin_system(mut ui: ResMut<UiState>, mut editor: ResMut<Editor>) {
     }
 }
 
-/// The Plugins menu.
+/// The Plugins menu for Windows and Linux.
+#[cfg(not(target_os = "macos"))]
 pub fn menu(ui: &mut egui::Ui, st: &mut PluginState, user_dir: Option<&Path>) {
     egui::containers::menu::MenuButton::new("Plugins").ui(ui, |ui| {
         let running = st.is_running();
