@@ -12,7 +12,7 @@ with sliders, auto-refit its skeleton, dress it, and export rigged glTF.
 ## Download
 
 Get prebuilt packages from [GitHub Releases](https://github.com/crisprintsstuff/OxyCharacter/releases).
-The [v0.0.2-alpha notes](docs/release-notes/v0.0.2-alpha.md) cover the current
+The [v0.0.3-alpha notes](docs/release-notes/v0.0.3-alpha.md) cover the current
 source tree, including the redesigned workspaces, reusable shapes and poses,
 supported avatar import, and the OxyBrush Beta round trip.
 
@@ -35,16 +35,16 @@ xattr -dr com.apple.quarantine /Applications/OxyCharacter.app
 ```
 
 **Linux Flatpak.** Install with
-`flatpak install --user OxyCharacter-v0.0.2-alpha-linux-x86_64.flatpak`.
+`flatpak install --user OxyCharacter-v0.0.3-alpha-linux-x86_64.flatpak`.
 Launch OxyCharacter from your application menu or run
 `flatpak run io.github.crisprintsstuff.OxyCharacter`. The Flatpak stores its data under
 `~/.var/app/io.github.crisprintsstuff.OxyCharacter/data/oxycharacter`.
 Use a native install for direct OxyBrush launching, or open the linked
 project from the Flatpak data folder manually in native OxyBrush.
 
-**Linux portable.** Extract the tar.gz and run `./oxycharacter`. The archive is portable (`user/` beside the binaries). The AppImage launches the editor; `./OxyCharacter-v0.0.2-alpha-linux-x86_64.AppImage oxy info makehuman.oxyb` runs the CLI. The AppImage stores projects under `$XDG_DATA_HOME/oxycharacter` or `~/.local/share/oxycharacter`.
+**Linux portable.** Extract the tar.gz and run `./oxycharacter`. The archive is portable (`user/` beside the binaries). The AppImage launches the editor; `./OxyCharacter-v0.0.3-alpha-linux-x86_64.AppImage oxy info makehuman.oxyb` runs the CLI. The AppImage stores projects under `$XDG_DATA_HOME/oxycharacter` or `~/.local/share/oxycharacter`.
 
-You need a Vulkan driver. The v0.0.2-alpha tar.gz and AppImage need glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 and later). The packages were built on GitHub-hosted runners and the Linux editor was smoked under lavapipe; a Windows or macOS desktop GPU has not been tried.
+You need a Vulkan driver. The v0.0.3-alpha tar.gz and AppImage need glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 and later).
 
 ## Quick start
 

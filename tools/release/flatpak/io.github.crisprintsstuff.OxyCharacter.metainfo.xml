@@ -16,6 +16,11 @@
   <url type="bugtracker">https://github.com/crisprintsstuff/OxyCharacter/issues</url>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.0.3~alpha" date="2026-12-09" type="development">
+      <description>
+        <p>Shares the OxyBrush window layout and fixes native file dialog hangs on macOS.</p>
+      </description>
+    </release>
     <release version="0.0.2~alpha" date="2026-12-02" type="development">
       <description>
         <p>Adds a sandboxed Flatpak with the editor, CLI, starter character, and example plugins.</p>

@@ -6,6 +6,8 @@ development branch. Publishing a version starts the build for its GitHub Release
 
 ## [Unreleased]
 
+## [0.0.3-alpha] — 2026-12-09
+
 ### Changed
 
 - Match OxyBrush's window header. Windows and Linux put menus and window
