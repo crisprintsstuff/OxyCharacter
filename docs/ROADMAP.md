@@ -1,6 +1,6 @@
 # OxyCharacter roadmap
 
-**Last updated:** 2026-12-03 (Oxy family window chrome and macOS menus, main-thread file choosers, Linux Flatpak, published-release workflow, v0.0.2-alpha, and Windows editor launch fix) · **Version:** 0.0.2-alpha
+**Last updated:** 2026-12-09 (v0.0.3-alpha, Oxy family window chrome, native macOS menu bar, and main-thread file choosers) · **Version:** 0.0.3-alpha
 
 Status of each milestone, what's left, and what comes next. Design and
 algorithms behind them are in [PLAN.md](PLAN.md); decisions in [adr/](adr/).
