@@ -149,6 +149,33 @@ fn check_original(
     let (median, p95) = (times[50], times[95]);
     eprintln!("{name} load {load:?}, evaluate median {median:?}, p95 {p95:?}");
     assert_eq!(shape.evaluate(&shape.neutral()).unwrap(), mesh.positions);
+
+    let options = gnm::ExportOptions {
+        rigged: name == "body",
+        blendshapes: shape
+            .expressions()
+            .iter()
+            .take(gnm::MAX_BLENDSHAPES)
+            .map(|c| c.name.clone())
+            .collect(),
+    };
+    let output = tmp(&format!("original-{name}.glb"));
+    shape
+        .export_editable(&recipe, &pose, &options, &output)
+        .unwrap();
+    let bytes = std::fs::read(&output).unwrap();
+    std::fs::remove_file(output).unwrap();
+    let glb = gltf::Gltf::from_slice(&bytes).unwrap();
+    assert_eq!(glb.skins().count(), usize::from(options.rigged));
+    for mesh in glb.meshes() {
+        let weights = mesh.weights().unwrap();
+        assert_eq!(weights.len(), gnm::MAX_BLENDSHAPES);
+        assert_eq!(weights[0], 1.);
+        assert_eq!(
+            mesh.primitives().next().unwrap().morph_targets().count(),
+            weights.len()
+        );
+    }
 }
 
 #[test]
@@ -201,4 +228,136 @@ fn gnm_invalid_control_arrays_fail_and_missing_rig_still_allows_shaping() {
         assert!(shape.posed(&shape.neutral(), &Default::default()).is_ok());
     }
     std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn gnm_selected_expressions_keep_source_order_defaults_and_unselected_edits() {
+    let input = tmp("native-head.npz");
+    model(&input, "");
+    let shape = Shape::read(&input).unwrap();
+    std::fs::remove_file(input).unwrap();
+    let mut recipe = shape.neutral();
+    recipe.identity.insert("face_000".into(), -1.);
+    recipe.expression.insert("jaw_drop".into(), 0.5);
+    recipe.expression.insert("smile".into(), 0.75);
+    let options = gnm::ExportOptions {
+        blendshapes: ["blink".into(), "jaw_drop".into()].into(),
+        rigged: false,
+    };
+    let out = tmp("native-head.glb");
+    let export = || shape.export_editable(&recipe, &Default::default(), &options, &out);
+    export().unwrap();
+    assert!(export().is_err());
+    let bytes = std::fs::read(&out).unwrap();
+    std::fs::remove_file(out).unwrap();
+    let glb = gltf::Gltf::from_slice(&bytes).unwrap();
+    let raw = gltf::Glb::from_slice(&bytes).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&raw.json).unwrap();
+    assert_eq!(glb.skins().count(), 0);
+    let expected = shape.placed(&recipe).unwrap();
+    for mesh in glb.meshes() {
+        assert_eq!(
+            json["meshes"][mesh.index()]["extras"]["targetNames"],
+            serde_json::json!(["jaw_drop", "blink"])
+        );
+        assert_eq!(mesh.weights().unwrap(), &[0.5, 0.]);
+        let primitive = mesh.primitives().next().unwrap();
+        let reader = primitive.reader(|_| glb.blob.as_deref());
+        let deltas: Vec<_> = reader
+            .read_morph_targets()
+            .map(|(d, _, _)| d.unwrap().collect::<Vec<_>>())
+            .collect();
+        assert_eq!(deltas.len(), 2);
+        for (v, p) in reader.read_positions().unwrap().enumerate() {
+            let index = mesh.index() * 4 + v;
+            assert_eq!(p[0] + 0.5 * deltas[0][v][0], expected[index].x);
+            assert_eq!(deltas[1][v][0], if index == 1 { 0.125 } else { 0. });
+            if index == 0 {
+                assert_eq!(p[0], 0.25);
+                assert_eq!(deltas[0][0][0], 0.25);
+            }
+        }
+    }
+}
+
+#[test]
+fn gnm_rigged_body_has_shaped_inverse_binds_and_initial_pose() {
+    let input = tmp("native-body.npz");
+    fixture::variant_model(&input, "body", "");
+    let shape = Shape::read(&input).unwrap();
+    std::fs::remove_file(input).unwrap();
+    let mut recipe = shape.neutral();
+    recipe.identity.insert("skel_0".into(), 0.25);
+    recipe.expression.insert("jaw_drop".into(), -1.25);
+    let pose = [("left_elbow".into(), [0., 0., 90.])].into();
+    let mut options = gnm::ExportOptions {
+        blendshapes: ["jaw_drop".into()].into(),
+        rigged: false,
+    };
+    let out = tmp("native-body.glb");
+    assert!(shape
+        .export_editable(&recipe, &pose, &options, &out)
+        .is_err());
+    assert!(!out.exists());
+    options.rigged = true;
+    shape
+        .export_editable(&recipe, &pose, &options, &out)
+        .unwrap();
+    let glb = gltf::Gltf::open(&out).unwrap();
+    std::fs::remove_file(out).unwrap();
+    let skin = glb.skins().next().unwrap();
+    assert_eq!(skin.joints().count(), 64);
+    let elbow = skin.joints().nth(1).unwrap();
+    assert_eq!(elbow.name(), Some("left_elbow"));
+    let (t, q, _) = elbow.transform().decomposed();
+    assert_eq!(t, [0.125, 0., 0.]);
+    assert!((q[2] - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-6);
+    let bind = skin
+        .reader(|_| glb.blob.as_deref())
+        .read_inverse_bind_matrices()
+        .unwrap()
+        .nth(1)
+        .unwrap();
+    assert_eq!(bind[3], [-0.125, 0., 0., 1.]);
+    for mesh in glb.meshes() {
+        assert_eq!(mesh.weights().unwrap(), &[-1.25]);
+        let primitive = mesh.primitives().next().unwrap();
+        let reader = primitive.reader(|_| glb.blob.as_deref());
+        let joints = reader.read_joints(0).unwrap().into_u16().nth(1).unwrap();
+        assert_eq!(joints[0], u16::from(mesh.index() == 0));
+        assert_eq!(
+            reader.read_weights(0).unwrap().into_f32().nth(1).unwrap(),
+            [1., 0., 0., 0.]
+        );
+        if mesh.index() == 0 {
+            assert_eq!(
+                reader.read_positions().unwrap().nth(1).unwrap(),
+                [1., 0., 0.]
+            );
+        }
+    }
+}
+
+#[test]
+fn gnm_invalid_editable_requests_create_no_output() {
+    let input = tmp("invalid-options.npz");
+    model(&input, "");
+    let shape = Shape::read(&input).unwrap();
+    std::fs::remove_file(input).unwrap();
+    let out = tmp("invalid-options.glb");
+    let mut options = gnm::ExportOptions::default();
+    let export = |opts: &gnm::ExportOptions| {
+        shape.export_editable(&shape.neutral(), &Default::default(), opts, &out)
+    };
+    assert!(export(&options).is_err());
+    options.rigged = true;
+    assert!(export(&options).is_err());
+    options.rigged = false;
+    options.blendshapes.insert("face_000".into());
+    assert!(export(&options).is_err());
+    options.blendshapes = (0..=gnm::MAX_BLENDSHAPES)
+        .map(|i| format!("expr_{i}"))
+        .collect();
+    assert!(export(&options).unwrap_err().to_string().contains("68"));
+    assert!(!out.exists());
 }

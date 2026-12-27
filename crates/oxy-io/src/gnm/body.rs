@@ -191,13 +191,13 @@ impl BodyRig {
         }))
     }
 
-    pub(super) fn pose(
+    fn transforms(
         &self,
-        mut positions: Vec<Vec3>,
+        positions: &[Vec3],
         weights: &[f32],
         pose: &BodyPose,
         floor: f32,
-    ) -> Result<Posed> {
+    ) -> Result<(Vec<Mat4>, Vec<Mat4>)> {
         if !valid_pose(pose) || pose.keys().any(|name| self.rig.bone_index(name).is_none()) {
             return Err(invalid(
                 "unknown Body joint or rotation outside -180..180 degrees",
@@ -214,24 +214,58 @@ impl BodyRig {
         for p in &mut aux {
             p.y -= floor;
         }
-        let rest = self.rig.joint_positions(&positions, &aux);
-        if pose.values().all(|angles| *angles == [0.; 3]) {
-            return Ok(Posed {
-                positions,
-                joints: rest,
-                four_weight_error: 0.,
-            });
-        }
+        let rest = self.rig.joint_positions(positions, &aux);
         let bind: Vec<_> = self
             .frames
             .iter()
             .zip(rest)
             .map(|(&q, p)| Mat4::from_rotation_translation(q, p))
             .collect();
+        if pose.values().all(|angles| *angles == [0.; 3]) {
+            return Ok((bind.clone(), bind));
+        }
         let mut local = vec![Quat::IDENTITY; N];
         oxy_rig::pose::apply_offsets(&self.rig, &mut local, pose);
         let world = self.rig.pose_matrices(&bind, &local);
+        Ok((bind, world))
+    }
+
+    pub(super) fn skeleton(
+        &self,
+        positions: &[Vec3],
+        weights: &[f32],
+        pose: &BodyPose,
+        floor: f32,
+    ) -> Result<crate::gltf::ExportSkeleton<'_>> {
+        let (bind, world) = self.transforms(positions, weights, pose, floor)?;
+        Ok(crate::gltf::ExportSkeleton {
+            name: &self.rig.name,
+            joint_names: self.rig.bones.iter().map(|b| b.name.as_str()).collect(),
+            parents: self.rig.bones.iter().map(|b| b.parent).collect(),
+            local: self.rig.local_bind(&world),
+            inverse_bind: bind
+                .into_iter()
+                .map(|m| Mat4::from(glam::Affine3A::from_mat4(m).inverse()))
+                .collect(),
+        })
+    }
+
+    pub(super) fn pose(
+        &self,
+        mut positions: Vec<Vec3>,
+        weights: &[f32],
+        pose: &BodyPose,
+        floor: f32,
+    ) -> Result<Posed> {
+        let (bind, world) = self.transforms(&positions, weights, pose, floor)?;
         let joints = world.iter().map(|m| m.w_axis.truncate()).collect();
+        if pose.values().all(|angles| *angles == [0.; 3]) {
+            return Ok(Posed {
+                positions,
+                joints,
+                four_weight_error: 0.,
+            });
+        }
         let skin: Vec<_> = world
             .iter()
             .zip(bind)

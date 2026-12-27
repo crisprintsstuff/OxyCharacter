@@ -19,6 +19,10 @@ development branch. Publishing a version starts the build for its GitHub Release
   positions, a skeleton overlay and linear blend skinning. Save rotations
   in .oxyc v4 or bake them into a static GLB. The CLI accepts `--rotate`
   and can report posed joint coordinates.
+- Export a linked GNM Body with an editable 64-joint rig. Keep up to
+  68 named facial blendshapes on any linked model, including the full
+  OpenXR Head set. The CLI adds `--rigged`, `--blendshape` and `--openxr`.
+  Static GLB remains the default and works offline.
 
 ## [0.0.3-alpha] — 2026-12-09
 

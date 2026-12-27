@@ -1118,7 +1118,12 @@ mod tests {
         let path = dir.join("model.oxyc");
         assert!(!ed.save_project(&input));
         assert!(ed.save_project(&path));
+        ed.gnm.export.blendshapes.insert("jaw_drop".into());
+        ed.export_gnm(&dir.join("editable.glb")).unwrap();
+        assert!(!ed.has_unsaved_changes());
         ed.toggle_gnm(&mut ui);
+        assert!(!ed.gnm.export.editable());
+        ed.export_gnm(&dir.join("offline.glb")).unwrap();
         assert!(ui.right_mode == RightMode::Export);
         assert!(!ed.has_unsaved_changes());
         assert!(ed.gnm.shape.is_none());

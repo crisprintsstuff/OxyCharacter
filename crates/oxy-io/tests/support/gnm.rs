@@ -116,8 +116,8 @@ pub fn variant_model(path: &Path, variant: &str, damage: &str) {
         &mut z,
         "expression_names",
         &format!("<U{width}"),
-        "1,",
-        &strings(&["jaw_drop"], width),
+        "3,",
+        &strings(&["jaw_drop", "blink", "smile"], width),
     );
     let mut basis = vec![0.; 24 * count];
     basis[0] = 0.125;
@@ -128,13 +128,15 @@ pub fn variant_model(path: &Path, variant: &str, damage: &str) {
         &format!("{count}, 8, 3"),
         &floats(&basis),
     );
-    basis.truncate(24);
+    basis.resize(3 * 24, 0.);
+    basis[24 + 3] = 0.125;
+    basis[48] = 0.5;
     basis[0] = if damage == "basis" { f32::NAN } else { 0.25 };
     array(
         &mut z,
         "expression_basis",
         "<f4",
-        "1, 8, 3",
+        "3, 8, 3",
         &floats(&basis),
     );
     if variant == "body" && damage != "no_rig" {

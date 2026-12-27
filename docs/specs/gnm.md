@@ -52,6 +52,43 @@ world joint positions in metres and maximum four-weight reduction error.
 oxy gnm export gnm_body.npz bent.glb --report --rotate right_elbow=60,0,0 --rotate left_arm=0,0,35
 ```
 
+## Export a rig or facial blendshapes
+
+**Export static GLB** saves the visible mesh. With the archive linked,
+open **Export** and select either or both of the following options.
+
+- **Include Body rig** keeps the 64 controls editable. The GLB opens
+  posed and the shaped rest pose is its bind pose. Up to four influences
+  per vertex are retained and normalized. For an exact snapshot with
+  every source influence, use static export.
+- **Blendshapes** lets you search the model's expression names. Check
+  individual targets, including ones currently at zero, or use **Select
+  edited** to replace the selection with the current nonzero expressions.
+  The limit is 68. **All OpenXR** selects all 68 native channels on OpenXR
+  Head. Body and standard Head keep their own signed components. **Clear**
+  removes the selection without changing your expression.
+
+Choose **Export editable GLB**. Identity and unselected expressions are
+baked into the base. Each material region has the same ordered targets
+and initial weights. Apply changes to all regions together. For a posed
+Body with blendshapes, include the rig or reset the pose first. A Head
+has no skeleton. These export choices reset when changing documents
+or disabling the workspace. Save the project to keep editing the full recipe.
+
+Use `oxy gnm info MODEL.npz --channels` to find exact expression names.
+Repeat `--blendshape` for a subset or use `--openxr` for the OpenXR Head
+set. Write to a new path each time.
+
+```sh
+oxy gnm export gnm_body.npz rig.glb --rigged --rotate right_elbow=60,0,0 --expression left_eye_region_000=0.65 --blendshape left_eye_region_000
+oxy gnm export gnm_openxr_head.npz xr.glb --openxr
+```
+
+Check the initial expression in the receiving app. In Godot 4.7.2,
+`GLTFDocument.generate_scene` can leave blendshape values at zero even
+when `GLTFMesh.blend_weights` has the file's defaults. Apply those weights
+to each corresponding mesh instance if needed.
+
 ## Save and recover
 
 Saving embeds the evaluated surface and settings in an .oxyc v3 project
@@ -68,6 +105,6 @@ discards the controls or changes the project on disk. Re-enable and relink
 to continue. Export to a new path. The GLB has separate meshes for populated
 UV tiles and simple materials. Cornea geometry is included but masked out
 in the viewport and GLB until transparent materials are supported.
-The GLB has no skin textures, rig or animation.
+Neither GLB mode includes skin textures or animation clips.
 Starter presets, wardrobe, plugin execution and sculpt transfer are unavailable
 on this base. See [ADR 0022](../adr/0022-optional-gnm-workspace.md).

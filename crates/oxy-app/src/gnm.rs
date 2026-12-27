@@ -8,7 +8,7 @@ use crate::{
     ui::{self, RightMode, UiState},
 };
 use egui::Ui;
-use oxy_io::gnm::{BodyPose, Recipe, Shape};
+use oxy_io::gnm::{BodyPose, ExportOptions, Recipe, Shape, MAX_BLENDSHAPES};
 use std::{
     path::{Path, PathBuf},
     sync::{
@@ -47,6 +47,8 @@ pub struct Workspace {
     pub snapshot: Option<Arc<Snapshot>>,
     pub shape: Option<Shape>,
     load: Option<Load>,
+    pub export: ExportOptions,
+    export_query: String,
     expression: bool,
     query: String,
     edited: bool,
@@ -111,6 +113,8 @@ impl Editor {
             state.inspector_collapsed = false;
         } else {
             self.gnm.shape = None;
+            self.gnm.export = ExportOptions::default();
+            self.gnm.export_query.clear();
             self.gnm.joints.clear();
             self.gnm.posing = false;
             if self.gnm.active() {
@@ -307,8 +311,8 @@ pub fn tools(ui: &mut Ui, ed: &mut Editor) {
     if ui.button("Choose model…").clicked() {
         ui::request_dialog(ed, PathDialog::Gnm);
     }
-    if ed.gnm.active() && ui.button("Export static GLB…").clicked() {
-        ui::request_dialog(ed, PathDialog::Export);
+    if ed.gnm.active() {
+        export_button(ui, ed);
     }
 }
 
@@ -553,18 +557,136 @@ pub fn controls(ui: &mut Ui, ed: &mut Editor) {
     }
 }
 
-pub fn export_summary(ui: &mut Ui, ed: &Editor) {
-    ui.strong(&ed.asset.meta.name);
-    ui.label(
-        "Static mesh with the current shape and pose baked in. No rig, textures or blendshapes.",
-    );
-    if !ed.session().gnm_enabled {
-        ui.label("To edit, enable GNM workspace in the Window menu.");
+impl Editor {
+    pub fn export_gnm(&self, path: &Path) -> oxy_io::Result<()> {
+        let g = &self.gnm;
+        if !g.export.editable() {
+            return oxy_io::gnm::export(&self.asset, path);
+        }
+        let (Some(shape), Some(frame)) = (&g.shape, &g.snapshot) else {
+            return Err(oxy_io::IoError::Invalid(
+                "Relink the GNM model first".into(),
+            ));
+        };
+        shape.export_editable(&frame.recipe, &frame.pose, &g.export, path)
     }
 }
+
+pub fn export_summary(ui: &mut Ui, ed: &mut Editor) {
+    ui.strong(&ed.asset.meta.name);
+    let enabled = ed.session().gnm_enabled;
+    let g = &mut ed.gnm;
+    if let Some(shape) = &g.shape {
+        if !shape.bones().is_empty() {
+            ui.checkbox(&mut g.export.rigged, "Include Body rig (64 joints)");
+        }
+        if g.export.rigged {
+            ui.label("Opens in the current pose. Skin uses up to four weights per vertex.");
+        } else if !g.export.blendshapes.is_empty() {
+            ui.label("Editable expressions without a skeleton.");
+        }
+        if g.export.editable() {
+            ui.weak("Identity and unselected expressions stay baked in.");
+        }
+    } else if enabled {
+        ui.label("Relink the model in GNM for editable export.");
+    } else {
+        ui.label("For editable export, enable GNM workspace in Window and relink the model.");
+    }
+    if !g.export.editable() {
+        ui.label("Static mesh with the current shape and pose baked in.");
+    }
+    ui.add_space(6.);
+    export_button(ui, ed);
+}
+
 pub fn export_button(ui: &mut Ui, ed: &mut Editor) {
-    if ui.button("Export static GLB…").clicked() {
+    let g = &ed.gnm;
+    let label = if g.export.editable() {
+        "Export editable GLB…"
+    } else {
+        "Export static GLB…"
+    };
+    let needs_rig = !g.export.rigged
+        && !g.export.blendshapes.is_empty()
+        && g.snapshot.as_ref().is_some_and(|s| !s.pose.is_empty());
+    if ui
+        .add_enabled(!needs_rig, egui::Button::new(label))
+        .clicked()
+    {
         ui::request_dialog(ed, PathDialog::Export);
+    }
+    if needs_rig {
+        ui.label("Include the Body rig in Export or reset the pose first.");
+    }
+}
+
+pub fn export_filter(ui: &mut Ui, ed: &mut Editor) {
+    let g = &mut ed.gnm;
+    let (Some(shape), Some(frame)) = (&g.shape, &g.snapshot) else {
+        ui.label("The saved surface and UVs are available offline.");
+        return;
+    };
+    let selected = &mut g.export.blendshapes;
+    ui.strong(format!(
+        "Blendshapes · {} / {MAX_BLENDSHAPES}",
+        selected.len()
+    ));
+    ui.horizontal_wrapped(|ui| {
+        let edited = &frame.recipe.expression;
+        if ui
+            .add_enabled(
+                !edited.is_empty() && edited.len() <= MAX_BLENDSHAPES,
+                egui::Button::new("Select edited"),
+            )
+            .on_hover_text("Replace the selection with up to 68 edited expressions")
+            .clicked()
+        {
+            *selected = edited.keys().cloned().collect();
+        }
+        if frame.recipe.variant == "openxr_head"
+            && shape.expressions().len() <= MAX_BLENDSHAPES
+            && ui.button("All OpenXR").clicked()
+        {
+            *selected = shape.expressions().iter().map(|c| c.name.clone()).collect();
+        }
+        if ui.button("Clear").clicked() {
+            selected.clear();
+        }
+    });
+    ui.add(egui::TextEdit::singleline(&mut g.export_query).hint_text("Find an expression"));
+}
+
+pub fn export_controls(ui: &mut Ui, ed: &mut Editor) {
+    let g = &mut ed.gnm;
+    let Some(shape) = &g.shape else {
+        return;
+    };
+    let selected = &mut g.export.blendshapes;
+    let query = g.export_query.trim().to_lowercase();
+    let mut matches = shape
+        .expressions()
+        .iter()
+        .filter(|c| query.is_empty() || c.name.to_lowercase().contains(&query))
+        .peekable();
+    if matches.peek().is_none() {
+        ui.weak("No matching expressions");
+    }
+    for c in matches {
+        let mut on = selected.contains(&c.name);
+        if ui
+            .add_enabled(
+                on || selected.len() < MAX_BLENDSHAPES,
+                egui::Checkbox::new(&mut on, &c.name),
+            )
+            .changed()
+        {
+            if on {
+                selected.insert(c.name.clone());
+            } else {
+                selected.remove(&c.name);
+            }
+        }
     }
 }
 

@@ -3926,6 +3926,7 @@ dependencies = [
  "oxy-project",
  "oxy-rig",
  "serde_json",
+ "zip",
 ]
 
 [[package]]

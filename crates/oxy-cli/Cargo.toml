@@ -22,3 +22,6 @@ serde_json = "1"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+zip.workspace = true
