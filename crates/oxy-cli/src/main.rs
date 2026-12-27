@@ -4,7 +4,7 @@
 //! oxy import-makehuman <makehuman/data dir> <out.oxyb>
 //! oxy info <bundle.oxyb>
 //! oxy gnm info <model.npz> [--channels]
-//! oxy gnm export <model.npz> <out.glb> [--identity name=value] [--expression name=value]
+//! oxy gnm export <model.npz> <out.glb> [--report] [--identity name=value] [--expression name=value] [--rotate joint=x,y,z]
 //! oxy inspect-cc <native file>
 //! oxy extract-cc-rig <avatar.ccAvatar> <rigged.oxyb>
 //! oxy extract-cc-body <avatar.ccAvatar> <body.oxyb>
@@ -46,7 +46,7 @@ fn load(path: &str) -> Result<CharacterAsset, String> {
 
 fn gnm(args: &[&str]) -> Result<(), String> {
     use oxy_io::gnm;
-    const USAGE:&str = "usage: oxy gnm info <model.npz> [--channels] | oxy gnm export <model.npz> <out.glb> [--identity name=value] [--expression name=value]";
+    const USAGE:&str = "usage: oxy gnm info <model.npz> [--channels] | oxy gnm export <model.npz> <out.glb> [--report] [--identity name=value] [--expression name=value] [--rotate joint=x,y,z]";
     match args {
         ["info", path, "--channels"] => {
             let shape = gnm::Shape::read(path.as_ref()).map_err(|e| e.to_string())?;
@@ -77,25 +77,49 @@ fn gnm(args: &[&str]) -> Result<(), String> {
             }
             println!("Quads per UV tile (1001–1007): {regions:?}");
         }
-        ["export", path, out, opts @ ..] if opts.len().is_multiple_of(2) => {
+        ["export", path, out, opts @ ..] => {
+            let report = opts.first() == Some(&"--report");
+            let opts = if report { &opts[1..] } else { opts };
+            if !opts.len().is_multiple_of(2) {
+                return Err(USAGE.into());
+            }
+            let mut pose = gnm::BodyPose::new();
             let shape = gnm::Shape::read(path.as_ref()).map_err(|e| e.to_string())?;
             let mut recipe = shape.neutral();
             for &[kind, assignment] in opts.as_chunks::<2>().0 {
+                if kind == "--rotate" {
+                    gnm::add_rotation(&mut pose, assignment).map_err(|e| e.to_string())?;
+                    continue;
+                }
+                let (name, value) = assignment.split_once('=').ok_or("expected name=value")?;
                 let map = match kind {
                     "--identity" => &mut recipe.identity,
                     "--expression" => &mut recipe.expression,
                     other => return Err(format!("unknown GNM option {other}")),
                 };
-                let (name, value) = assignment.split_once('=').ok_or("expected name=value")?;
                 map.insert(
                     name.into(),
                     value.parse().map_err(|_| "expected numeric weight")?,
                 );
             }
             let mut asset = shape.template().clone();
-            asset.mesh.base.positions = shape.placed(&recipe).map_err(|e| e.to_string())?;
+            let frame = shape.posed(&recipe, &pose).map_err(|e| e.to_string())?;
+            asset.mesh.base.positions = frame.positions;
             gnm::export(&asset, out.as_ref()).map_err(|e| e.to_string())?;
-            println!("Wrote static mesh to {out}");
+            if report {
+                let joints: std::collections::BTreeMap<_, _> = shape
+                    .bones()
+                    .iter()
+                    .zip(frame.joints)
+                    .map(|(b, p)| (&b.name, p.to_array()))
+                    .collect();
+                println!(
+                    "{}",
+                    serde_json::json!({"joints":joints,"four_weight_error_m":frame.four_weight_error})
+                );
+            } else {
+                println!("Wrote static mesh to {out}");
+            }
         }
         _ => return Err(USAGE.into()),
     }

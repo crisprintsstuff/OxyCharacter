@@ -21,6 +21,12 @@ The editor and the CLI do not download it. See
 | egui built-in fallback fonts | Shipped inside epaint 0.36 (not copied into this repo) | Hack: MIT. Ubuntu Light: Ubuntu Font License 1.0. Noto Emoji: SIL OFL 1.1 | Monospace digits and glyphs Roboto does not cover. Not redistributed by us | 2026-11-09 |
 | GNM reader test geometry | Original two-card fixture built in memory by the test code | MIT OR Apache-2.0 | Synthetic coordinates and coefficients only. No external model data in the distribution. | 2026-12-27 |
 
+Body rig tests generate original joints and weights in code. The
+maintainer-approved local comparison used the Apache-2.0 Google Body
+v4.0 archive (SHA-256
+`262c7a3ff1a3b28926b3b251324a58c465eace7a8d1950c9da28f41db3556353`).
+Neither the archive nor derived examples are distributed.
+
 The optional GNM importer reads files supplied by the user. Google's
 [v4 model card](https://huggingface.co/google/gnm-v4) lists Apache-2.0.
 Check the source licence and applicable notices before sharing derived

@@ -116,8 +116,11 @@ model reader in oxy-io. Project v3 embeds a static .oxyb snapshot and a
 digest-bound recipe. v1 and v2 keep their original formats. Local GNM
 presets reuse the recipe and validate against the linked model before
 applying a single edit. Group, page, search and clay preview are transient.
-See
-[ADR 0022](adr/0022-optional-gnm-workspace.md) for the planned rollout.
+[ADR 0022](adr/0022-optional-gnm-workspace.md) covers rollout.
+[ADR 0023](adr/0023-gnm-body.md) adds identity-dependent pivots and
+bone-aligned rotation for the Body control skeleton. Pose after evaluating
+the shaped surface. Save the posed result with its named rotations in v4.
+Static export and offline recovery both use that exact surface.
 
 ## 3. Core algorithms (our own designs)
 

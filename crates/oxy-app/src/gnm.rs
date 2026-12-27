@@ -8,7 +8,7 @@ use crate::{
     ui::{self, RightMode, UiState},
 };
 use egui::Ui;
-use oxy_io::gnm::{Recipe, Shape};
+use oxy_io::gnm::{BodyPose, Recipe, Shape};
 use std::{
     path::{Path, PathBuf},
     sync::{
@@ -21,6 +21,7 @@ use std::{
 #[derive(Debug)]
 pub struct Snapshot {
     pub recipe: Recipe,
+    pub pose: BodyPose,
     pub positions: Vec<oxy_io::glam::Vec3>,
 }
 
@@ -29,7 +30,9 @@ impl PartialEq for Snapshot {
         // The saved state, history and live document usually share the same
         // immutable snapshot. Avoid scanning the entire body on idle frames.
         std::ptr::eq(self, other)
-            || (self.recipe == other.recipe && self.positions == other.positions)
+            || (self.recipe == other.recipe
+                && self.pose == other.pose
+                && self.positions == other.positions)
     }
 }
 
@@ -51,9 +54,24 @@ pub struct Workspace {
     page: usize,
     preset: String,
     pub clay: bool,
+    pub posing: bool,
+    pub joint: usize,
+    pub joints: Vec<oxy_io::glam::Vec3>,
 }
 
 impl Workspace {
+    /// The overlay is reconstructed on undo, never serialized.
+    pub fn restore_joints(&mut self) {
+        self.joints.clear();
+        if let (Some(shape), Some(snap)) = (&self.shape, &self.snapshot) {
+            if !shape.bones().is_empty() {
+                if let Ok(frame) = shape.posed(&snap.recipe, &snap.pose) {
+                    self.joints = frame.joints;
+                }
+            }
+        }
+    }
+
     pub fn cancel(&mut self) {
         if let Some(load) = self.load.take() {
             load.stop.store(true, Ordering::Relaxed);
@@ -93,6 +111,11 @@ impl Editor {
             state.inspector_collapsed = false;
         } else {
             self.gnm.shape = None;
+            self.gnm.joints.clear();
+            self.gnm.posing = false;
+            if self.gnm.active() {
+                self.show_skeleton = false;
+            }
             if self.gnm.clay {
                 self.gnm.clay = false;
                 self.highlight_dirty = true;
@@ -162,7 +185,10 @@ impl Editor {
 
     fn relink_gnm(&mut self, model: Shape) -> Result<(), String> {
         let snapshot = self.gnm.snapshot.as_ref().ok_or("No GNM project")?;
-        let positions = model.placed(&snapshot.recipe).map_err(|e| e.to_string())?;
+        let frame = model
+            .posed(&snapshot.recipe, &snapshot.pose)
+            .map_err(|e| e.to_string())?;
+        let positions = frame.positions;
         let reference = model.template();
         if reference.mesh.base.indices != self.asset.mesh.base.indices
             || reference.render != self.asset.render
@@ -174,29 +200,52 @@ impl Editor {
         {
             return Err("The saved surface differs from this model".into());
         }
+        self.gnm.joints = frame.joints;
         self.gnm.shape = Some(model);
         self.status = "GNM controls restored".into();
         Ok(())
     }
 
     pub(crate) fn edit_gnm(&mut self, recipe: Recipe) {
-        let Some(shape) = &self.gnm.shape else { return };
+        let Some(snap) = self.gnm.snapshot.as_ref() else {
+            return;
+        };
+        if let Err(e) = self.apply_gnm(recipe, snap.pose.clone()) {
+            self.status = e;
+        }
+    }
+
+    pub(crate) fn pose_gnm(&mut self, pose: BodyPose) -> Result<(), String> {
+        let snap = self.gnm.snapshot.as_ref().ok_or("No GNM character")?;
+        self.apply_gnm(snap.recipe.clone(), pose)
+    }
+
+    fn apply_gnm(&mut self, recipe: Recipe, mut pose: BodyPose) -> Result<(), String> {
+        let shape = self
+            .gnm
+            .shape
+            .as_ref()
+            .ok_or("Relink a GNM Body model first")?;
         if self
             .gnm
             .snapshot
             .as_ref()
-            .is_some_and(|s| s.recipe == recipe)
+            .is_some_and(|s| s.recipe == recipe && s.pose == pose)
         {
-            return;
+            return Ok(());
         }
-        match shape.placed(&recipe) {
-            Ok(positions) => {
-                self.asset.mesh.base.positions.clone_from(&positions);
-                self.gnm.snapshot = Some(Arc::new(Snapshot { recipe, positions }));
-                self.dirty = true;
-            }
-            Err(e) => self.status = e.to_string(),
-        }
+        let frame = shape.posed(&recipe, &pose).map_err(|e| e.to_string())?;
+        // Validate even zero-valued assignments before omitting rest joints.
+        pose.retain(|_, angles| *angles != [0.; 3]);
+        self.asset.mesh.base.positions.clone_from(&frame.positions);
+        self.gnm.joints = frame.joints;
+        self.gnm.snapshot = Some(Arc::new(Snapshot {
+            recipe,
+            pose,
+            positions: frame.positions,
+        }));
+        self.dirty = true;
+        Ok(())
     }
 }
 
@@ -271,6 +320,7 @@ pub fn summary(ui: &mut Ui, ed: &mut Editor) {
         tools(ui, ed);
         return;
     };
+    let rotated = frame.pose.len();
     ui.strong(&ed.asset.meta.name);
     ui.label(format!(
         "{} vertices  ·  {} triangles",
@@ -294,10 +344,36 @@ pub fn summary(ui: &mut Ui, ed: &mut Editor) {
     };
     let (id, expr) = shape.channels().split_at(shape.identity_count());
     let was_expression = g.expression;
-    ui.horizontal(|ui| {
-        ui.selectable_value(&mut g.expression, false, "Identity");
-        ui.selectable_value(&mut g.expression, true, "Expression");
+    ui.horizontal_wrapped(|ui| {
+        if ui
+            .selectable_label(!g.posing && !g.expression, "Identity")
+            .clicked()
+        {
+            g.posing = false;
+            g.expression = false;
+        }
+        if ui
+            .selectable_label(!g.posing && g.expression, "Expression")
+            .clicked()
+        {
+            g.posing = false;
+            g.expression = true;
+        }
+        if !shape.bones().is_empty() && ui.selectable_label(g.posing, "Pose").clicked() {
+            g.posing = true;
+        }
     });
+    if g.posing {
+        ui.checkbox(&mut ed.show_skeleton, "Show skeleton");
+        ui.weak("64 control joints · No twist helpers");
+        ui.label(format!("{rotated} rotated joints"));
+        if ui.button("Reset pose").clicked() {
+            if let Err(e) = ed.pose_gnm(BodyPose::new()) {
+                ed.status = e;
+            }
+        }
+        return;
+    }
     if g.expression != was_expression {
         g.group = None;
         g.query.clear();
@@ -333,7 +409,7 @@ pub fn summary(ui: &mut Ui, ed: &mut Editor) {
         {
             ed.vary_gnm_identity();
         }
-        if ui.button("Reset all").clicked() {
+        if ui.button("Reset shape").clicked() {
             if let Some(shape) = &ed.gnm.shape {
                 ed.edit_gnm(shape.neutral());
             }
@@ -341,7 +417,66 @@ pub fn summary(ui: &mut Ui, ed: &mut Editor) {
     });
 }
 
+fn pose_controls(ui: &mut Ui, ed: &mut Editor) {
+    let g = &mut ed.gnm;
+    let (Some(shape), Some(frame)) = (&g.shape, &g.snapshot) else {
+        return;
+    };
+    let bones = shape.bones();
+    let Some(selected) = bones.get(g.joint) else {
+        return;
+    };
+    egui::ComboBox::from_id_salt("gnm-joint")
+        .width(ui.available_width() - 10.)
+        .selected_text(selected.name.replace('_', " "))
+        .show_ui(ui, |ui| {
+            for (i, bone) in bones.iter().enumerate() {
+                let mark = if frame.pose.contains_key(&bone.name) {
+                    " *"
+                } else {
+                    ""
+                };
+                ui.selectable_value(
+                    &mut g.joint,
+                    i,
+                    format!("{}{mark}", bone.name.replace('_', " ")),
+                );
+            }
+        });
+    let name = &bones[g.joint].name;
+    ui.weak("Local rotation in degrees");
+    let old = frame.pose.get(name).copied().unwrap_or_default();
+    let mut angles = old;
+    ui.push_id(name, |ui| {
+        for (axis, value) in ["X", "Y", "Z"].into_iter().zip(&mut angles) {
+            ui.add(
+                egui::Slider::new(value, -180.0..=180.0)
+                    .text(axis)
+                    .suffix("°"),
+            );
+        }
+    });
+    if ui.button("Reset joint").clicked() {
+        angles = [0.; 3];
+    }
+    if old != angles {
+        let mut pose = frame.pose.clone();
+        if angles == [0.; 3] {
+            pose.remove(name);
+        } else {
+            pose.insert(name.clone(), angles);
+        }
+        if let Err(e) = ed.pose_gnm(pose) {
+            ed.status = e;
+        }
+    }
+}
+
 pub fn controls(ui: &mut Ui, ed: &mut Editor) {
+    if ed.gnm.posing {
+        pose_controls(ui, ed);
+        return;
+    }
     const PAGE: usize = 24;
     let g = &mut ed.gnm;
     let (Some(shape), Some(frame)) = (&g.shape, &g.snapshot) else {
@@ -420,7 +555,9 @@ pub fn controls(ui: &mut Ui, ed: &mut Editor) {
 
 pub fn export_summary(ui: &mut Ui, ed: &Editor) {
     ui.strong(&ed.asset.meta.name);
-    ui.label("Static mesh with separate UV regions. No rig, textures or blendshapes.");
+    ui.label(
+        "Static mesh with the current shape and pose baked in. No rig, textures or blendshapes.",
+    );
     if !ed.session().gnm_enabled {
         ui.label("To edit, enable GNM workspace in the Window menu.");
     }

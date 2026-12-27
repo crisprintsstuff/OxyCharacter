@@ -654,6 +654,30 @@ pub fn draw_skeleton(editor: Res<Editor>, mut gizmos: Gizmos) {
     if !editor.show_skeleton {
         return;
     }
+    if editor.gnm.active() {
+        let Some(shape) = &editor.gnm.shape else {
+            return;
+        };
+        let joints = &editor.gnm.joints;
+        for (index, (bone, p)) in shape.bones().iter().zip(joints).enumerate() {
+            let point = Vec3::from_array(p.to_array());
+            let selected = editor.gnm.joint == index;
+            let color = if selected {
+                Color::srgb(0.25, 0.8, 1.)
+            } else {
+                Color::srgb(1., 0.72, 0.2)
+            };
+            if let Some(parent) = bone.parent {
+                gizmos.line(Vec3::from_array(joints[parent].to_array()), point, color);
+            }
+            gizmos.sphere(
+                Isometry3d::from_translation(point),
+                if selected { 0.012 } else { 0.005 },
+                color,
+            );
+        }
+        return;
+    }
     for (index, (a, b)) in editor.skeleton_lines.iter().enumerate() {
         let selected = editor.selected_bone == Some(index);
         let color = if selected {

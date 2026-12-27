@@ -24,7 +24,8 @@ use serde::{Deserialize, Serialize};
 pub use history::History;
 
 pub const FORMAT: &str = "oxycharacter-project";
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
+const GNM_VERSION: u32 = 3;
 const EMBEDDED_VERSION: u32 = 2;
 const EXTERNAL_BASE_VERSION: u32 = 1;
 pub const EXTENSION: &str = "oxyc";
@@ -141,6 +142,9 @@ pub struct Project {
     /// Version 3 stores the evaluated geometry in embedded_base, never the bases.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gnm: Option<oxy_io::gnm::Recipe>,
+    /// Version 4 only. The embedded surface already includes this Body pose.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub gnm_pose: oxy_io::gnm::BodyPose,
     /// Parameter values that differ from the defaults.
     pub params: BTreeMap<String, f32>,
     /// Linear RGB.
@@ -173,6 +177,7 @@ impl Project {
             base,
             embedded_base: None,
             gnm: None,
+            gnm_pose: Default::default(),
             params: BTreeMap::new(),
             skin: [0.62, 0.40, 0.29],
             pose: "Rest (A-pose)".into(),
@@ -189,13 +194,31 @@ impl Project {
     pub fn embed_base(&mut self, bundle: EmbeddedBase) {
         self.embedded_base = Some(bundle);
         self.gnm = None;
+        self.gnm_pose.clear();
         self.version = EMBEDDED_VERSION;
     }
 
     pub fn embed_gnm(&mut self, asset: &CharacterAsset, recipe: oxy_io::gnm::Recipe) -> Result<()> {
+        self.embed_gnm_pose(asset, recipe, Default::default())
+    }
+
+    pub fn embed_gnm_pose(
+        &mut self,
+        asset: &CharacterAsset,
+        recipe: oxy_io::gnm::Recipe,
+        pose: oxy_io::gnm::BodyPose,
+    ) -> Result<()> {
+        if !pose.is_empty() && (recipe.variant != "body" || !oxy_io::gnm::valid_pose(&pose)) {
+            return Err(ProjectError::Damaged("invalid GNM Body pose".into()));
+        }
         self.embedded_base = Some(EmbeddedBase::encode(asset)?);
         self.gnm = Some(recipe);
-        self.version = VERSION;
+        self.version = if pose.is_empty() {
+            GNM_VERSION
+        } else {
+            VERSION
+        };
+        self.gnm_pose = pose;
         Ok(())
     }
 
@@ -396,11 +419,16 @@ fn migrate(v: serde_json::Value) -> Result<Project> {
     }
     let version = v.get("version").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
     match version {
-        EXTERNAL_BASE_VERSION | EMBEDDED_VERSION | VERSION => {
+        EXTERNAL_BASE_VERSION | EMBEDDED_VERSION | GNM_VERSION | VERSION => {
             let project: Project =
                 serde_json::from_value(v).map_err(|e| ProjectError::Damaged(e.to_string()))?;
+            let has_pose = !project.gnm_pose.is_empty();
             if project.embedded_base.is_some() != (version != EXTERNAL_BASE_VERSION)
-                || project.gnm.is_some() != (version == VERSION)
+                || project.gnm.is_some() != (version >= GNM_VERSION)
+                || has_pose != (version == VERSION)
+                || (version == VERSION
+                    && (!oxy_io::gnm::valid_pose(&project.gnm_pose)
+                        || project.gnm.as_ref().is_none_or(|g| g.variant != "body")))
             {
                 return Err(ProjectError::Damaged(
                     "invalid embedded base for project version".into(),
@@ -546,6 +574,35 @@ mod tests {
         project.version = VERSION;
         project.gnm = None;
         assert!(Project::from_json(&project.to_json()).is_err());
+    }
+
+    #[test]
+    fn gnm_pose_requires_v4_and_body() {
+        let a = asset();
+        let mut p = Project::new(BaseRef::of(&a));
+        let mut recipe = oxy_io::gnm::Recipe {
+            variant: "body".into(),
+            sha256: [3; 32],
+            identity: Default::default(),
+            expression: Default::default(),
+        };
+        let pose: oxy_io::gnm::BodyPose = [("left_elbow".into(), [40., 0., 0.])].into();
+        p.embed_gnm_pose(&a, recipe.clone(), pose.clone()).unwrap();
+        assert_eq!(p.version, 4);
+        let decoded = Project::from_json(&p.to_json()).unwrap();
+        assert_eq!(decoded.gnm_pose, pose);
+        p.version = 3;
+        assert!(Project::from_json(&p.to_json()).is_err());
+        p.version = 4;
+        p.gnm_pose.insert("left_elbow".into(), [181., 0., 0.]);
+        assert!(Project::from_json(&p.to_json()).is_err());
+        p.gnm_pose.clear();
+        assert!(Project::from_json(&p.to_json()).is_err());
+        recipe.variant = "head".into();
+        assert!(p.embed_gnm_pose(&a, recipe.clone(), pose).is_err());
+        p.embed_gnm(&a, recipe).unwrap();
+        assert_eq!(p.version, 3);
+        assert!(p.gnm_pose.is_empty());
     }
 
     #[test]

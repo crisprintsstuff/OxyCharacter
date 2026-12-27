@@ -79,52 +79,126 @@ fn gnm_standard_expressions_are_signed_and_body_uses_skeletal_column_scales() {
 
 #[test]
 #[ignore = "requires local GNM v4.0 archives in OXY_GNM_DIR"]
-fn gnm_original_archives() {
+fn gnm_original_heads() {
     let dir = PathBuf::from(std::env::var_os("OXY_GNM_DIR").expect("set OXY_GNM_DIR"));
     for (name, vertices, quads, ids, expr) in [
         ("head", 17821, 17662, 253, 383),
         ("openxr_head", 17821, 17662, 126, 68),
-        ("body", 37105, 37000, 352, 383),
     ] {
-        let start = std::time::Instant::now();
-        let shape = Shape::read(&dir.join(format!("gnm_{name}.npz"))).unwrap();
-        let load = start.elapsed();
-        let mesh = &shape.template().mesh.base;
-        assert_eq!(
-            (mesh.vertex_count(), mesh.indices.len() / 6),
-            (vertices, quads)
-        );
-        assert_eq!(shape.identity_count(), ids);
-        assert_eq!(shape.channels().len(), ids + expr);
-        assert_eq!(shape.evaluate(&shape.neutral()).unwrap(), mesh.positions);
-
-        let mut edges = std::collections::HashMap::new();
-        for tri in mesh.indices.as_chunks::<3>().0 {
-            for (a, b) in [(tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])] {
-                *edges.entry((a.min(b), a.max(b))).or_insert(0) += 1;
-            }
-        }
-        let open = edges.values().filter(|&&count| count == 1).count();
-        assert_eq!(open, if name == "body" { 188 } else { 298 });
-
-        let mut recipe = shape.neutral();
-        for channel in shape.channels().iter().take(8) {
-            let value = channel.range.start() * 0.1;
-            recipe.identity.insert(channel.name.clone(), value);
-        }
-        let expression = &shape.channels()[ids];
-        let mut times = Vec::new();
-        for i in 0..101 {
-            let weight = i as f32 / 100.;
-            recipe.expression.insert(expression.name.clone(), weight);
-            let start = std::time::Instant::now();
-            let positions = shape.placed(&recipe).unwrap();
-            times.push(start.elapsed());
-            assert!(positions.iter().all(|p| p.is_finite()));
-        }
-        times.sort();
-        let (median, p95) = (times[50], times[95]);
-        eprintln!("{name} load {load:?}, evaluate median {median:?}, p95 {p95:?}");
-        assert_eq!(shape.evaluate(&shape.neutral()).unwrap(), mesh.positions);
+        check_original(&dir, name, vertices, quads, ids, expr);
     }
+}
+
+#[test]
+#[ignore = "requires local gnm_body.npz in OXY_GNM_DIR"]
+fn gnm_original_body() {
+    let dir = PathBuf::from(std::env::var_os("OXY_GNM_DIR").expect("set OXY_GNM_DIR"));
+    check_original(&dir, "body", 37105, 37000, 352, 383);
+}
+
+fn check_original(
+    dir: &std::path::Path,
+    name: &str,
+    vertices: usize,
+    quads: usize,
+    ids: usize,
+    expr: usize,
+) {
+    let start = std::time::Instant::now();
+    let shape = Shape::read(&dir.join(format!("gnm_{name}.npz"))).unwrap();
+    let load = start.elapsed();
+    let mesh = &shape.template().mesh.base;
+    assert_eq!(
+        (mesh.vertex_count(), mesh.indices.len() / 6),
+        (vertices, quads)
+    );
+    assert_eq!(shape.identity_count(), ids);
+    assert_eq!(shape.channels().len(), ids + expr);
+    assert_eq!(shape.evaluate(&shape.neutral()).unwrap(), mesh.positions);
+
+    let mut edges = std::collections::HashMap::new();
+    for tri in mesh.indices.as_chunks::<3>().0 {
+        for (a, b) in [(tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])] {
+            *edges.entry((a.min(b), a.max(b))).or_insert(0) += 1;
+        }
+    }
+    let open = edges.values().filter(|&&count| count == 1).count();
+    assert_eq!(open, if name == "body" { 188 } else { 298 });
+
+    let mut recipe = shape.neutral();
+    for channel in shape.channels().iter().take(8) {
+        let value = channel.range.start() * 0.1;
+        recipe.identity.insert(channel.name.clone(), value);
+    }
+    let expression = &shape.channels()[ids];
+    let mut pose = gnm::BodyPose::new();
+    if name == "body" {
+        assert_eq!(shape.bones().len(), 64);
+        gnm::add_rotation(&mut pose, "left_elbow=60,0,0").unwrap();
+    }
+    let mut times = Vec::new();
+    for i in 0..101 {
+        let weight = i as f32 / 100.;
+        recipe.expression.insert(expression.name.clone(), weight);
+        let start = std::time::Instant::now();
+        let positions = shape.posed(&recipe, &pose).unwrap().positions;
+        times.push(start.elapsed());
+        assert!(positions.iter().all(|p| p.is_finite()));
+    }
+    times.sort();
+    let (median, p95) = (times[50], times[95]);
+    eprintln!("{name} load {load:?}, evaluate median {median:?}, p95 {p95:?}");
+    assert_eq!(shape.evaluate(&shape.neutral()).unwrap(), mesh.positions);
+}
+
+#[test]
+fn gnm_body_refits_anchors_and_preserves_all_skin_weights() {
+    use oxy_io::glam::Vec3;
+    let path = tmp("body-controls");
+    fixture::variant_model(&path, "body", "");
+    let shape = Shape::read(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    let mut recipe = shape.neutral();
+    let mut pose = gnm::BodyPose::new();
+    let rest = shape.posed(&recipe, &pose).unwrap();
+    assert_eq!(rest.positions, shape.placed(&recipe).unwrap());
+    assert_eq!(rest.joints.len(), 64);
+    gnm::add_rotation(&mut pose, "left_elbow=0,0,90").unwrap();
+    let bent = shape.posed(&recipe, &pose).unwrap();
+    assert!(bent.joints[2].abs_diff_eq(Vec3::Y, 1e-5));
+    assert!(bent.positions[1].abs_diff_eq(Vec3::Y, 1e-5));
+    assert!(bent.positions[2].abs_diff_eq(Vec3::new(0.68, 1., 0.), 1e-5));
+    assert!((bent.four_weight_error - 0.32).abs() < 1e-5);
+    pose.clear();
+    gnm::add_rotation(&mut pose, "control_6=0,90,0").unwrap();
+    assert!(shape.posed(&recipe, &pose).unwrap().positions[3].abs_diff_eq(Vec3::Z, 1e-5));
+    pose.clear();
+    recipe.identity.insert("skel_0".into(), 0.25);
+    let shaped = shape.posed(&recipe, &pose).unwrap();
+    assert_eq!(shaped.joints[1], Vec3::X * 0.125);
+    assert_eq!(shaped.joints[3], Vec3::X * 0.0625);
+    recipe.expression.insert("jaw_drop".into(), 0.4);
+    assert_eq!(shape.posed(&recipe, &pose).unwrap().joints, shaped.joints);
+    assert!(gnm::add_rotation(&mut pose, "hips=NaN,0,0").is_err());
+    assert!(gnm::add_rotation(&mut pose, "hips=0,0,181").is_err());
+    gnm::add_rotation(&mut pose, "unknown=0,0,0").unwrap();
+    assert!(shape.posed(&recipe, &pose).is_err());
+}
+
+#[test]
+fn gnm_invalid_control_arrays_fail_and_missing_rig_still_allows_shaping() {
+    let path = tmp("body-rig-invalid");
+    for fault in ["duplicate", "parent", "rotation", "weight"] {
+        fixture::variant_model(&path, "body", fault);
+        assert!(Shape::read(&path).is_err(), "{fault}");
+    }
+    for variant in ["body", "head", "openxr_head"] {
+        fixture::variant_model(&path, variant, "no_rig");
+        let shape = Shape::read(&path).unwrap();
+        assert!(shape.bones().is_empty());
+        let pose = [("hips".into(), [10., 0., 0.])].into();
+        assert!(shape.posed(&shape.neutral(), &pose).is_err());
+        assert!(shape.posed(&shape.neutral(), &Default::default()).is_ok());
+    }
+    std::fs::remove_file(path).unwrap();
 }

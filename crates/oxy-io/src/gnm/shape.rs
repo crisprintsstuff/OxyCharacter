@@ -1,7 +1,7 @@
 // Adapted for OxyCharacter from OxyBrush Beta #462/#463 (70cb1153).
 // Copyright (c) 2026 The OxyBrush Contributors. Apache-2.0 (LICENSE-APACHE).
 //! GNM bind-pose deformation, following gnm_common.vertex_positions_bind_pose.
-use super::{invalid, open, unicode, Model};
+use super::{body::BodyRig, invalid, open, unicode, BodyPose, Model, Posed};
 use crate::CharacterAsset;
 use crate::Result;
 use glam::Vec3;
@@ -32,6 +32,7 @@ pub struct Shape {
     recipe: Recipe,
     channels: Vec<Channel>,
     identity_count: usize,
+    body: Option<BodyRig>,
 }
 
 impl Shape {
@@ -89,6 +90,18 @@ impl Shape {
                 &cancelled,
             )?;
         }
+        if cancelled() {
+            return Err(invalid("cancelled"));
+        }
+        let body = if variant == "body" {
+            BodyRig::read(
+                &mut model,
+                template.mesh.base.vertex_count(),
+                identity_count,
+            )?
+        } else {
+            None
+        };
         let sha256 = Sha256::digest(model.0.into_inner().into_inner()).into();
         let recipe = Recipe {
             variant,
@@ -100,6 +113,7 @@ impl Shape {
             template,
             channels,
             identity_count,
+            body,
             recipe,
         })
     }
@@ -141,8 +155,34 @@ impl Shape {
     /// Ground bodies on their feet. Keep head placement fixed at neutral
     /// so an expression that lowers the chin cannot move the entire mesh.
     pub fn placed(&self, recipe: &Recipe) -> Result<Vec<Vec3>> {
-        let mut positions = self.evaluate(recipe)?;
-        let reference = if recipe.variant == "body" {
+        Ok(self.grounded(&self.weights(recipe)?).0)
+    }
+
+    pub fn bones(&self) -> &[oxy_rig::Bone] {
+        self.body
+            .as_ref()
+            .map_or(&[], |body| body.rig.bones.as_slice())
+    }
+
+    /// Pose the shaped mesh around its identity-dependent joint pivots.
+    /// Ground the bind pose once, before any rotation.
+    pub fn posed(&self, recipe: &Recipe, pose: &BodyPose) -> Result<Posed> {
+        let weights = self.weights(recipe)?;
+        let (positions, floor) = self.grounded(&weights);
+        match &self.body {
+            Some(body) => body.pose(positions, &weights[..self.identity_count], pose, floor),
+            None if pose.is_empty() => Ok(Posed {
+                positions,
+                joints: Vec::new(),
+                four_weight_error: 0.,
+            }),
+            None => Err(invalid("posing requires a linked Body rig")),
+        }
+    }
+
+    fn grounded(&self, weights: &[f32]) -> (Vec<Vec3>, f32) {
+        let mut positions = self.blend(weights);
+        let reference = if self.recipe.variant == "body" {
             &positions
         } else {
             &self.template.mesh.base.positions
@@ -151,15 +191,18 @@ impl Shape {
         for p in &mut positions {
             p.y -= floor;
         }
-        Ok(positions)
+        (positions, floor)
     }
 
     /// Rebuild from neutral on each evaluation, so resetting any combination
     /// of controls never accumulates floating point drift.
     pub fn evaluate(&self, recipe: &Recipe) -> Result<Vec<Vec3>> {
-        let weights = self.weights(recipe)?;
+        Ok(self.blend(&self.weights(recipe)?))
+    }
+
+    fn blend(&self, weights: &[f32]) -> Vec<Vec3> {
         let mut positions = self.template.mesh.base.positions.clone();
-        for (channel, weight) in self.channels.iter().zip(weights) {
+        for (channel, &weight) in self.channels.iter().zip(weights) {
             if weight == 0.0 {
                 continue;
             }
@@ -167,7 +210,7 @@ impl Shape {
                 positions[i as usize] += weight * d;
             }
         }
-        Ok(positions)
+        positions
     }
 }
 

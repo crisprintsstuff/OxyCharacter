@@ -57,13 +57,17 @@ Filter controls by group, use **Vary identity** for small variations, or
 save a named combination of both control lists under **Presets**.
 **Clay preview** shows the form in one colour without changing the export.
 
-Save an .oxyc v3 project to keep the controls and mesh. Older releases
-cannot read it. You can reopen and export a static GLB while the workspace
+For Body, open **GNM → Pose**, select a joint and adjust its local angles.
+**Show skeleton** displays the 64 control joints. The static GLB bakes the
+pose into the mesh. Save as .oxyc to keep the editable controls. Posed
+Bodies use v4 and all other GNM projects use v3. Editors that only
+understand v3 cannot open a posed Body. You can reopen and export a static GLB while the workspace
 is disabled. Re-enable and relink the original file to edit. See the
 [workflow and limitations](docs/specs/gnm.md) and [licences](assets/LICENSES.md).
 
 ```sh
 oxy gnm info /path/to/gnm_head.npz --channels
+oxy gnm export /path/to/gnm_body.npz bent.glb --rotate right_elbow=60,0,0
 oxy gnm export /path/to/gnm_head.npz head.glb --expression lower_face_region_000=0.5
 ```
 

@@ -4,6 +4,7 @@
 //! oxycharacter [--bundle PATH] [--set id=value ...] [--select "Top/Sub"]
 //!              [--hover PARAM_ID] [--head] [--size WxH]
 //!              [--import-oxb FILE.oxb [--apply-import]] [--send-oxybrush | --send-oxybrush-beta]
+//!              [--gnm-rotate joint=x,y,z ...]
 //!              [--pose NAME] [--skeleton] [--pose-tab] [--export-tab] [--material-tab] [--wardrobe-tab]
 //!              [--face-tab] [--expression smile,mouth-open:0.4] [--gaze YAW,PITCH]
 //!              [--wear tee,pants,hair] [--iris NAME] [--open FILE.oxyc] [--run-plugin FILE.py]
@@ -71,6 +72,7 @@ struct Args {
     pose: Option<String>,
     skeleton: bool,
     pose_tab: bool,
+    gnm_pose: oxy_io::gnm::BodyPose,
     export_tab: bool,
     face_tab: bool,
     expression: Option<String>,
@@ -123,6 +125,9 @@ fn parse_args() -> Result<Args, String> {
             "--send-oxybrush-beta" => a.send_oxybrush = Some(BrushChannel::Beta),
             "--pose" => a.pose = Some(val()?),
             "--skeleton" => a.skeleton = true,
+            "--gnm-rotate" => {
+                oxy_io::gnm::add_rotation(&mut a.gnm_pose, &val()?).map_err(|e| e.to_string())?
+            }
             "--pose-tab" => a.pose_tab = true,
             "--export-tab" => a.export_tab = true,
             "--face-tab" => a.face_tab = true,
@@ -303,6 +308,33 @@ fn main() -> ExitCode {
             eprintln!("{}", editor.status);
             return ExitCode::FAILURE;
         }
+    }
+    if !args.gnm_pose.is_empty() {
+        if let Err(e) = editor.pose_gnm(args.gnm_pose.clone()) {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    }
+    if let Some(shape) = &editor.gnm.shape {
+        if !shape.bones().is_empty() {
+            editor.gnm.posing = args.pose_tab;
+            if let Some(i) = shape
+                .bones()
+                .iter()
+                .position(|b| args.gnm_pose.contains_key(&b.name))
+            {
+                editor.gnm.joint = i;
+            }
+        }
+    }
+    if editor.gnm.active()
+        && (args.pose.is_some()
+            || args.expression.is_some()
+            || args.gaze.is_some()
+            || args.wear.is_some())
+    {
+        eprintln!("Starter poses, gaze, expressions and clothing are unavailable on GNM");
+        return ExitCode::FAILURE;
     }
     for (k, v) in &args.sets {
         if editor.asset.catalog.param(k).is_none() {

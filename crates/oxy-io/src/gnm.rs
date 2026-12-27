@@ -10,6 +10,8 @@ use std::io::Cursor;
 use std::{fs::File, io::Read, path::Path};
 use zip::ZipArchive;
 
+mod body;
+pub use body::{add_rotation, valid_pose, BodyPose, Posed};
 mod shape;
 pub use shape::{Channel, Recipe, Shape};
 
