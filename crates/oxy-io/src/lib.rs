@@ -20,6 +20,7 @@ pub mod cc_native;
 pub mod export;
 pub mod expression;
 pub mod gltf;
+pub mod gnm;
 pub mod locate;
 pub mod makehuman;
 pub mod material;

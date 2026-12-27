@@ -69,7 +69,7 @@ pub fn setup_look(
     editor: Res<Editor>,
     character: Single<&MeshMaterial3d<StandardMaterial>, With<Character>>,
 ) {
-    let textured = editor.asset.render.is_some();
+    let textured = !editor.gnm.active() && editor.asset.render.is_some();
     let look = LookAssets {
         base_revision: editor.base_revision,
         albedo: images.add(placeholder([200, 160, 140, 255], true)),
@@ -148,14 +148,18 @@ pub fn bake_textures(
         look.baker = None;
         look.baked = None;
         if let Some(mut material) = materials.get_mut(&character.0) {
-            set_skin_textures(&mut material, &look, editor.asset.render.is_some());
+            set_skin_textures(
+                &mut material,
+                &look,
+                !editor.gnm.active() && editor.asset.render.is_some(),
+            );
         }
     }
     if ui.pointer_busy {
         return;
     }
     let key = (editor.material.skin.clone(), editor.skin);
-    if look.baked.as_ref() != Some(&key) && editor.asset.render.is_some() {
+    if look.baked.as_ref() != Some(&key) && !editor.gnm.active() && editor.asset.render.is_some() {
         if look.baker.is_none() {
             look.baker = SkinBaker::new(&editor.asset, VIEW_TEXTURE_SIZE);
         }

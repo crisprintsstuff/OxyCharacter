@@ -55,9 +55,17 @@ pub fn ui_system(
     );
     let ed = &mut *editor;
     ed.poll_avatar_import();
+    ed.poll_gnm();
     if state.base_revision != ed.base_revision {
         state.base_revision = ed.base_revision;
-        if ed.session().has_embedded_base() {
+        if ed.gnm.active() {
+            state.right_mode = if ed.session().gnm_enabled {
+                RightMode::Gnm
+            } else {
+                RightMode::Export
+            };
+            state.inspector_collapsed = false;
+        } else if ed.session().has_embedded_base() {
             state.right_mode = RightMode::Pose;
             if state.left_tab == LeftTab::Presets {
                 state.left_tab = LeftTab::Skin;
@@ -73,7 +81,7 @@ pub fn ui_system(
         let (lo, hi) = oxy_io::makehuman::bounds(&ed.asset.mesh.base.positions);
         *orbit = Orbit::full_body(hi.y - lo.y);
     }
-    let loading_avatar = ed.session().avatar_import_running();
+    let loading_avatar = ed.session().avatar_import_running() || ed.gnm.loading();
     let previous_hover = ed.hovered.take();
     if !loading_avatar && state.name_dialog.is_none() && state.delete_pose.is_none() {
         commands::shortcut(&ctx, &mut state);
@@ -111,10 +119,12 @@ pub fn ui_system(
     workspace_bar(&mut root, ed, &mut state);
     tool_options(&mut root, ed, &mut state, &mut orbit, height.0);
     status_bar(&mut root, ed, &state, height.0, &time);
-    if !state.shelf_collapsed {
+    if !ed.gnm.active() && !state.shelf_collapsed {
         shelf(&mut root, ed, &mut state);
     }
-    rail(&mut root, ed, &mut state, &mut orbit, height.0);
+    if !ed.gnm.active() {
+        rail(&mut root, ed, &mut state, &mut orbit, height.0);
+    }
     if !state.inspector_collapsed {
         right_stack(&mut root, ed, &mut state);
     }
@@ -142,7 +152,18 @@ pub fn ui_system(
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
     }
 
-    state.pointer_busy = ed.session().avatar_import_running()
+    if ed.gnm.loading() {
+        egui::Modal::new("gnm-loading".into()).show(&ctx, |ui| {
+            ui.spinner();
+            ui.label("Reading local model…");
+            if ui.button("Cancel").clicked() {
+                ed.gnm.cancel();
+            }
+        });
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+    }
+    state.pointer_busy = ed.gnm.loading()
+        || ed.session().avatar_import_running()
         || state.commands.is_some()
         || state.name_dialog.is_some()
         || state.delete_pose.is_some()
@@ -242,7 +263,7 @@ fn workspace_bar(root: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
             #[cfg(target_os = "macos")]
             find_command(&mut tools, state);
             let mut workspace = row_ui(ui, right, egui::Layout::right_to_left(egui::Align::Center));
-            mode_switch(&mut workspace, state);
+            mode_switch(&mut workspace, ed, state);
             hairline(ui, BORDER);
         });
 }
@@ -253,6 +274,9 @@ fn panel_tools(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
         .clicked()
     {
         state.inspector_collapsed = !state.inspector_collapsed;
+    }
+    if ed.gnm.active() {
+        return;
     }
     if theme::chip(ui, "Shelf", !state.shelf_collapsed, true)
         .on_hover_text("Show or hide the character shelf")
@@ -301,11 +325,13 @@ fn history_tools(ui: &mut egui::Ui, ed: &mut Editor) {
 fn menus(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState, orbit: &mut Orbit, height: f32) {
     file_menu(ui, ed);
     edit_menu(ui, ed);
-    mode_menu(ui, state);
-    window_menu(ui, state);
+    mode_menu(ui, ed, state);
+    window_menu(ui, ed, state);
     viewport_menu(ui, ed, orbit, height);
     let user_dir = ed.session.as_ref().map(|s| s.user_dir.clone());
-    crate::plugins::menu(ui, &mut state.plugins, user_dir.as_deref());
+    if !ed.gnm.active() {
+        crate::plugins::menu(ui, &mut state.plugins, user_dir.as_deref());
+    }
     help_menu(ui, state);
 }
 
@@ -350,17 +376,19 @@ fn file_menu(ui: &mut egui::Ui, ed: &mut Editor) {
             ui::request_dialog(ed, PathDialog::SaveAs);
         }
         ui.separator();
-        if ui.button("Send to OxyBrush").clicked() {
-            ed.send_to_oxybrush(BrushChannel::Stable);
+        if !ed.gnm.active() {
+            if ui.button("Send to OxyBrush").clicked() {
+                ed.send_to_oxybrush(BrushChannel::Stable);
+            }
+            if ui.button("Send to OxyBrush Beta").clicked() {
+                ed.send_to_oxybrush(BrushChannel::Beta);
+            }
+            if ui.button("Import OxyBrush file (.oxb)…").clicked() {
+                ui.close();
+                ui::request_dialog(ed, PathDialog::ImportOxb);
+            }
+            ui.separator();
         }
-        if ui.button("Send to OxyBrush Beta").clicked() {
-            ed.send_to_oxybrush(BrushChannel::Beta);
-        }
-        if ui.button("Import OxyBrush file (.oxb)…").clicked() {
-            ui.close();
-            ui::request_dialog(ed, PathDialog::ImportOxb);
-        }
-        ui.separator();
         if ui.button("Export glTF (.glb)…").clicked() {
             ui.close();
             ui::request_dialog(ed, PathDialog::Export);
@@ -405,6 +433,9 @@ fn edit_menu(ui: &mut egui::Ui, ed: &mut Editor) {
             ed.redo();
         }
         ui.separator();
+        if ed.gnm.active() {
+            return;
+        }
         if ui.button("Reset all morphs").clicked() {
             ed.reset_all();
         }
@@ -417,9 +448,9 @@ fn edit_menu(ui: &mut egui::Ui, ed: &mut Editor) {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn mode_menu(ui: &mut egui::Ui, state: &mut UiState) {
+fn mode_menu(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
     egui::containers::menu::MenuButton::new("Mode").ui(ui, |ui| {
-        for mode in RightMode::ALL {
+        for mode in RightMode::visible(ed.session().gnm_enabled, ed.gnm.active()) {
             if ui
                 .selectable_label(state.right_mode == mode, mode.label())
                 .clicked()
@@ -431,8 +462,12 @@ fn mode_menu(ui: &mut egui::Ui, state: &mut UiState) {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn window_menu(ui: &mut egui::Ui, state: &mut UiState) {
+fn window_menu(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
     egui::containers::menu::MenuButton::new("Window").ui(ui, |ui| {
+        let mut on = ed.session().gnm_enabled;
+        if ui.checkbox(&mut on, "GNM workspace").changed() {
+            ed.toggle_gnm(state);
+        }
         let mut shown = !state.shelf_collapsed;
         if ui.checkbox(&mut shown, "Shelf").changed() {
             state.shelf_collapsed = !shown;
@@ -475,15 +510,17 @@ fn help_menu(ui: &mut egui::Ui, state: &mut UiState) {
     });
 }
 
-fn mode_switch(ui: &mut egui::Ui, state: &mut UiState) {
+fn mode_switch(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
     ui.spacing_mut().item_spacing.x = 4.0;
-    let required = RightMode::ALL.len() as f32 * (theme::WORKSPACE_TAB_WIDTH + 4.0) - 4.0;
+    let required = RightMode::visible(ed.session().gnm_enabled, ed.gnm.active()).count() as f32
+        * (theme::WORKSPACE_TAB_WIDTH + 4.0)
+        - 4.0;
     if ui.available_width() < required {
         egui::ComboBox::from_id_salt("compact_workspace")
             .selected_text(state.right_mode.label())
             .width(ui.available_width().min(145.0))
             .show_ui(ui, |ui| {
-                for mode in RightMode::ALL {
+                for mode in RightMode::visible(ed.session().gnm_enabled, ed.gnm.active()) {
                     ui.selectable_value(&mut state.right_mode, mode, mode.label());
                 }
             })
@@ -491,8 +528,9 @@ fn mode_switch(ui: &mut egui::Ui, state: &mut UiState) {
             .on_hover_text("Switch workspace");
         return;
     }
-    for mode in RightMode::ALL.into_iter().rev() {
+    for mode in RightMode::visible(ed.session().gnm_enabled, ed.gnm.active()).rev() {
         let icon = match mode {
+            RightMode::Gnm => Icon::Head,
             RightMode::Morph => Icon::Preset,
             RightMode::Face => Icon::Head,
             RightMode::Material => Icon::Skin,
@@ -524,6 +562,7 @@ fn tool_options(
                     |ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
                         match state.right_mode {
+                            RightMode::Gnm => crate::gnm::tools(ui, ed),
                             RightMode::Morph => morph_tools(ui, ed, state),
                             RightMode::Material => material_tools(ui, ed),
                             RightMode::Pose => pose_tools(ui, ed, state, orbit, height),
@@ -669,6 +708,10 @@ fn face_tools(ui: &mut egui::Ui, ed: &mut Editor, orbit: &mut Orbit, height: f32
 }
 
 fn export_tools(ui: &mut egui::Ui, ed: &mut Editor) {
+    if ed.gnm.active() {
+        crate::gnm::export_button(ui, ed);
+        return;
+    }
     ui::export_pose_controls(ui, ed);
     ui.separator();
     ui.label(RichText::new("Textures").size(11.5).color(TEXT_DIM));
@@ -1040,6 +1083,8 @@ fn upper_card(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState, scroll: b
     }
     ui.add_space(4.0);
     inspector_section(ui, "inspector-browser", mode, scroll, |ui| match mode {
+        RightMode::Gnm => crate::gnm::summary(ui, ed),
+        RightMode::Export if ed.gnm.active() => crate::gnm::export_summary(ui, ed),
         RightMode::Morph => ui::morph_sub_list(ui, ed),
         RightMode::Material => ui::material_browser(ui, ed, state.material_section),
         RightMode::Face => ui::face_list(ui, ed),
@@ -1062,6 +1107,8 @@ fn lower_card(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState, scroll: b
             .on_hover_text(title);
     }
     inspector_section(ui, "inspector-properties", mode, scroll, |ui| match mode {
+        RightMode::Gnm => crate::gnm::controls(ui, ed),
+        RightMode::Export if ed.gnm.active() => crate::gnm::export_button(ui, ed),
         RightMode::Morph => ui::morph_sliders(ui, ed),
         RightMode::Material => ui::material_properties(ui, ed, state.material_section),
         RightMode::Face => ui::face_properties(ui, ed),

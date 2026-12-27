@@ -47,7 +47,7 @@ What the finished tool does, grouped by subsystem:
 | **Content fitting** | Clothing, shoes and hair *conform* to any morphed body; skin-weight transfer; per-item hide-under-clothes masks |
 | **Posing / preview** | Pose library, simple animation playback (glTF clips), turntable, lighting presets |
 | **Export** | glTF 2.0 (primary), FBX (secondary), USD (later); LOD generation; texture baking/atlasing; engine presets (Unity/Unreal/Godot/Bevy) |
-| **Project files** | Our own versioned, diff-friendly format (RON/JSON + binary blobs) storing *parameters*, not baked meshes |
+| **Project files** | Our own versioned, diff-friendly format (RON/JSON + binary blobs) storing parameters plus embedded surfaces for imported bases |
 | **Advanced (stretch)** | Photo-to-head fitting, procedural hair cards, cloth physics preview, plugin/scripting API |
 
 ---
@@ -108,6 +108,13 @@ body with its rig and embeds the base in saved projects. See
 The Pose picker searches imported joints by their readable labels and
 original names. Pose mirroring uses explicit left and right counterparts
 on each supported rig. See [ADR 0020](adr/0020-pose-bone-picker.md).
+
+### Optional GNM workspace
+
+The [GNM spec](specs/gnm.md) covers a separate source topology and a local
+model reader in oxy-io. Project v3 embeds a static .oxyb snapshot and a
+digest-bound recipe. v1 and v2 keep their original formats. See
+[ADR 0022](adr/0022-optional-gnm-workspace.md) for the planned rollout.
 
 ## 3. Core algorithms (our own designs)
 

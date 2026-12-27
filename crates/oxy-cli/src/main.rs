@@ -3,6 +3,8 @@
 //! ```text
 //! oxy import-makehuman <makehuman/data dir> <out.oxyb>
 //! oxy info <bundle.oxyb>
+//! oxy gnm info <model.npz> [--channels]
+//! oxy gnm export <model.npz> <out.glb> [--identity name=value] [--expression name=value]
 //! oxy inspect-cc <native file>
 //! oxy extract-cc-rig <avatar.ccAvatar> <rigged.oxyb>
 //! oxy extract-cc-body <avatar.ccAvatar> <body.oxyb>
@@ -42,8 +44,67 @@ fn load(path: &str) -> Result<CharacterAsset, String> {
     .map_err(|e| e.to_string())
 }
 
+fn gnm(args: &[&str]) -> Result<(), String> {
+    use oxy_io::gnm;
+    const USAGE:&str = "usage: oxy gnm info <model.npz> [--channels] | oxy gnm export <model.npz> <out.glb> [--identity name=value] [--expression name=value]";
+    match args {
+        ["info", path, "--channels"] => {
+            let shape = gnm::Shape::read(path.as_ref()).map_err(|e| e.to_string())?;
+            for (i, c) in shape.channels().iter().enumerate() {
+                let kind = if i < shape.identity_count() {
+                    "identity"
+                } else {
+                    "expression"
+                };
+                println!("{kind} {} {:?}", c.name, c.range);
+            }
+        }
+        ["info", path] => {
+            let asset = gnm::template(path.as_ref()).map_err(|e| e.to_string())?;
+            let base = &asset.mesh.base;
+            let quads = base.indices.len() / 6;
+            println!(
+                "{} v4.0 — {} vertices, {quads} quads, {} triangles",
+                asset.meta.name,
+                base.vertex_count(),
+                quads * 2
+            );
+            let mut regions = [0; 7];
+            if let Some(r) = asset.render {
+                for q in r.indices.as_chunks::<6>().0 {
+                    regions[r.uvs[q[0] as usize][0] as usize] += 1;
+                }
+            }
+            println!("Quads per UV tile (1001–1007): {regions:?}");
+        }
+        ["export", path, out, opts @ ..] if opts.len().is_multiple_of(2) => {
+            let shape = gnm::Shape::read(path.as_ref()).map_err(|e| e.to_string())?;
+            let mut recipe = shape.neutral();
+            for &[kind, assignment] in opts.as_chunks::<2>().0 {
+                let map = match kind {
+                    "--identity" => &mut recipe.identity,
+                    "--expression" => &mut recipe.expression,
+                    other => return Err(format!("unknown GNM option {other}")),
+                };
+                let (name, value) = assignment.split_once('=').ok_or("expected name=value")?;
+                map.insert(
+                    name.into(),
+                    value.parse().map_err(|_| "expected numeric weight")?,
+                );
+            }
+            let mut asset = shape.template().clone();
+            asset.mesh.base.positions = shape.placed(&recipe).map_err(|e| e.to_string())?;
+            gnm::export(&asset, out.as_ref()).map_err(|e| e.to_string())?;
+            println!("Wrote static mesh to {out}");
+        }
+        _ => return Err(USAGE.into()),
+    }
+    Ok(())
+}
+
 fn run(args: &[String]) -> Result<(), String> {
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["gnm", args @ ..] => return gnm(args),
         ["import-makehuman", data, out] => {
             let t = Instant::now();
             let asset = makehuman::import(data.as_ref()).map_err(|e| e.to_string())?;
@@ -254,7 +315,7 @@ fn run(args: &[String]) -> Result<(), String> {
             );
         }
         _ => {
-            return Err("usage: oxy import-makehuman <data dir> <out.oxyb> | info <bundle> | wardrobe <bundle> | expressions <bundle> | export <bundle> <out.glb> [--tpose | --pose NAME] [--no-skeleton] [--blendshapes] [--no-textures] [--no-eyes] [--expression smile,mouth-open:0.4] [--gaze YAW,PITCH] [--no-expressions] [--texture-size N] [--morphs DIR] [--wear tee,pants:0.8,hair] [--wardrobe DIR] [--accessory FILE.obj] [param=value ...] | inspect-cc <native file> | extract-cc-rig <avatar.ccAvatar> <rigged.oxyb> | extract-cc-body <avatar.ccAvatar> <body.oxyb> | extract-cc-sculpt <avatar.ccAvatar> <sculpt.oxyb> | plugin <bundle> <script.py or folder> [--cc-python] [--open project.oxyc] [--morphs DIR] [-- args ...] | send-oxybrush <bundle> <out.oxb> [param=value ...] | import-oxybrush <bundle> <in.oxb> [--save-morphs DIR]".into())
+            return Err("usage: oxy gnm info <model.npz> | gnm export <model.npz> <out.glb> | import-makehuman <data dir> <out.oxyb> | info <bundle> | wardrobe <bundle> | expressions <bundle> | export <bundle> <out.glb> [--tpose | --pose NAME] [--no-skeleton] [--blendshapes] [--no-textures] [--no-eyes] [--expression smile,mouth-open:0.4] [--gaze YAW,PITCH] [--no-expressions] [--texture-size N] [--morphs DIR] [--wear tee,pants:0.8,hair] [--wardrobe DIR] [--accessory FILE.obj] [param=value ...] | inspect-cc <native file> | extract-cc-rig <avatar.ccAvatar> <rigged.oxyb> | extract-cc-body <avatar.ccAvatar> <body.oxyb> | extract-cc-sculpt <avatar.ccAvatar> <sculpt.oxyb> | plugin <bundle> <script.py or folder> [--cc-python] [--open project.oxyc] [--morphs DIR] [-- args ...] | send-oxybrush <bundle> <out.oxb> [param=value ...] | import-oxybrush <bundle> <in.oxb> [--save-morphs DIR]".into())
         }
     }
     Ok(())
@@ -289,6 +350,9 @@ fn run_plugin(bundle: &str, script: &str, rest: &[&str]) -> Result<(), String> {
     let project = open
         .map(|p| oxy_project::Project::load(Path::new(p)).map_err(|e| format!("{p}: {e}")))
         .transpose()?;
+    if project.as_ref().is_some_and(|p| p.gnm.is_some()) {
+        return Err("Plugins are unavailable for GNM projects".into());
+    }
     let embedded = project
         .as_ref()
         .map(oxy_project::Project::embedded_asset)

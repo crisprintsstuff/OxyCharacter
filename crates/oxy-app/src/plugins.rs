@@ -227,6 +227,15 @@ impl Host for EditorHost<'_> {
 pub fn plugin_system(mut ui: ResMut<UiState>, mut editor: ResMut<Editor>) {
     let user_dir = editor.session.as_ref().map(|s| s.user_dir.clone());
     let st = &mut ui.plugins;
+    if editor.gnm.active() {
+        if st.request.take().is_some() {
+            editor.status = "Plugins are unavailable for GNM projects".into();
+        }
+        if let Some((_, mut run, _)) = st.running.take() {
+            run.stop();
+        }
+        return;
+    }
     if !st.scanned {
         if let Some(d) = &user_dir {
             rescan(st, d);

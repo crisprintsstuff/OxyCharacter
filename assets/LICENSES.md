@@ -19,3 +19,12 @@ The editor and the CLI do not download it. See
 | Editor icons (`crates/oxy-app/src/theme.rs`, `Icon`) | Original | MIT OR Apache-2.0 (this project) | Geometric marks drawn in code, including the wardrobe mark. No third-party icon font or SVG set | 2026-11-09 |
 | App icon (`tools/release/oxycharacter.png`) | Original, drawn by `tools/release/make_icon.py` | MIT OR Apache-2.0 (this project) | Dark rounded square, blue disc, simple figure. Used by the AppImage. Not a third-party mark | 2026-11-09 |
 | egui built-in fallback fonts | Shipped inside epaint 0.36 (not copied into this repo) | Hack: MIT. Ubuntu Light: Ubuntu Font License 1.0. Noto Emoji: SIL OFL 1.1 | Monospace digits and glyphs Roboto does not cover. Not redistributed by us | 2026-11-09 |
+| GNM reader test geometry | Original two-card fixture built in memory by the test code | MIT OR Apache-2.0 | Synthetic coordinates and coefficients only. No external model data in the distribution. | 2026-12-27 |
+
+The optional GNM importer reads files supplied by the user. Google's
+[v4 model card](https://huggingface.co/google/gnm-v4) lists Apache-2.0.
+Check the source licence and applicable notices before sharing derived
+projects or exports. OxyCharacter does not download or redistribute these files.
+
+The GNM reader and evaluator adapt OxyBrush Beta code, copyright (c) 2026
+The OxyBrush Contributors, under the included Apache License 2.0.

@@ -167,6 +167,7 @@ pub enum RightMode {
     Face,
     Pose,
     Material,
+    Gnm,
     Export,
 }
 
@@ -180,9 +181,17 @@ impl RightMode {
         Self::Export,
     ];
 
+    pub fn visible(enabled: bool, active: bool) -> impl DoubleEndedIterator<Item = Self> + Clone {
+        Self::ALL
+            .into_iter()
+            .filter(move |m| !active || *m == Self::Export)
+            .chain(enabled.then_some(Self::Gnm))
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Morph => "Morph",
+            Self::Gnm => "GNM",
             Self::Face => "Face",
             Self::Material => "Material",
             Self::Pose => "Pose",
@@ -1404,7 +1413,7 @@ pub(crate) fn document_windows(ctx: &egui::Context, ed: &mut Editor) {
     if let Some(after) = ed.session().confirm.clone() {
         let what = match after {
             After::New => "starting a new character",
-            After::Open(_) => "opening another file",
+            After::Open(_) | After::Gnm(_) => "opening another file",
             After::Quit => "quitting",
         };
         let mut answer: Option<Option<bool>> = None;

@@ -40,6 +40,8 @@ pub(crate) enum Action {
     Inspector,
     Shelf,
     Workspace(RightMode),
+    #[cfg(target_os = "macos")]
+    ToggleGnm,
 }
 
 const COMMANDS: &[(&str, Action)] = &[
@@ -72,6 +74,7 @@ const COMMANDS: &[(&str, Action)] = &[
     ("Open wardrobe", Action::Wardrobe),
     ("Toggle inspector", Action::Inspector),
     ("Toggle shelf", Action::Shelf),
+    ("GNM workspace", Action::Workspace(RightMode::Gnm)),
     ("Morph workspace", Action::Workspace(RightMode::Morph)),
     ("Face workspace", Action::Workspace(RightMode::Face)),
     ("Material workspace", Action::Workspace(RightMode::Material)),
@@ -82,6 +85,13 @@ const COMMANDS: &[(&str, Action)] = &[
 impl Action {
     pub(crate) fn enabled(self, ed: &Editor) -> bool {
         match self {
+            Self::Workspace(m) => {
+                RightMode::visible(ed.session().gnm_enabled, ed.gnm.active()).any(|x| x == m)
+            }
+            Self::Wardrobe
+            | Self::CaptureShape
+            | Self::SendToOxyBrush(_)
+            | Self::Dialog(PathDialog::ImportOxb) => !ed.gnm.active(),
             Self::Undo => ed.session().history.undo_label().is_some(),
             Self::Redo => ed.session().history.redo_label().is_some(),
             Self::Skeleton | Self::MirrorPose | Self::SavePose | Self::SavedPoses => {
@@ -92,7 +102,12 @@ impl Action {
     }
 
     pub(crate) fn run(self, ed: &mut Editor, state: &mut UiState, orbit: &mut Orbit, height: f32) {
+        if !self.enabled(ed) {
+            return;
+        }
         match self {
+            #[cfg(target_os = "macos")]
+            Self::ToggleGnm => ed.toggle_gnm(state),
             Self::New => ed.request(After::New),
             Self::Dialog(kind) => ui::request_dialog(ed, kind),
             Self::Save => ed.save_or_ask(),
@@ -205,6 +220,7 @@ pub fn show(
         let found: Vec<_> = COMMANDS
             .iter()
             .copied()
+            .filter(|(_, a)| !matches!(a, Action::Workspace(_)) || a.enabled(ed))
             .filter(|(label, _)| matches(label, &query))
             .collect();
         if found.is_empty() {

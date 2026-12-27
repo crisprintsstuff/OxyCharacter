@@ -24,7 +24,8 @@ use serde::{Deserialize, Serialize};
 pub use history::History;
 
 pub const FORMAT: &str = "oxycharacter-project";
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
+const EMBEDDED_VERSION: u32 = 2;
 const EXTERNAL_BASE_VERSION: u32 = 1;
 pub const EXTENSION: &str = "oxyc";
 
@@ -137,6 +138,9 @@ pub struct Project {
     pub base: BaseRef,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     embedded_base: Option<EmbeddedBase>,
+    /// Version 3 stores the evaluated geometry in embedded_base, never the bases.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gnm: Option<oxy_io::gnm::Recipe>,
     /// Parameter values that differ from the defaults.
     pub params: BTreeMap<String, f32>,
     /// Linear RGB.
@@ -168,6 +172,7 @@ impl Project {
             app: format!("oxycharacter {}", env!("CARGO_PKG_VERSION")),
             base,
             embedded_base: None,
+            gnm: None,
             params: BTreeMap::new(),
             skin: [0.62, 0.40, 0.29],
             pose: "Rest (A-pose)".into(),
@@ -183,7 +188,15 @@ impl Project {
 
     pub fn embed_base(&mut self, bundle: EmbeddedBase) {
         self.embedded_base = Some(bundle);
+        self.gnm = None;
+        self.version = EMBEDDED_VERSION;
+    }
+
+    pub fn embed_gnm(&mut self, asset: &CharacterAsset, recipe: oxy_io::gnm::Recipe) -> Result<()> {
+        self.embedded_base = Some(EmbeddedBase::encode(asset)?);
+        self.gnm = Some(recipe);
         self.version = VERSION;
+        Ok(())
     }
 
     /// Validate the embedded bundle before applying project edits.
@@ -204,6 +217,22 @@ impl Project {
             return Err(ProjectError::Damaged(
                 "embedded base contains invalid geometry".into(),
             ));
+        }
+        if let Some(recipe) = &self.gnm {
+            if !matches!(recipe.variant.as_str(), "head" | "openxr_head" | "body")
+                || asset.rig.is_some()
+                || asset.render.is_none()
+                || !asset.mesh.targets.is_empty()
+                || !asset.catalog.params.is_empty()
+                || !self.custom_morphs.is_empty()
+                || !self.wardrobe.is_empty()
+                || !self.accessories.is_empty()
+                || !self.params.is_empty()
+                || recipe.identity.len() > 384
+                || recipe.expression.len() > 384
+            {
+                return Err(ProjectError::Damaged("invalid GNM snapshot".into()));
+            }
         }
         if BaseRef::of(&asset) != self.base {
             return Err(ProjectError::Damaged(
@@ -367,10 +396,12 @@ fn migrate(v: serde_json::Value) -> Result<Project> {
     }
     let version = v.get("version").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
     match version {
-        EXTERNAL_BASE_VERSION | VERSION => {
+        EXTERNAL_BASE_VERSION | EMBEDDED_VERSION | VERSION => {
             let project: Project =
                 serde_json::from_value(v).map_err(|e| ProjectError::Damaged(e.to_string()))?;
-            if project.embedded_base.is_some() != (version == VERSION) {
+            if project.embedded_base.is_some() != (version != EXTERNAL_BASE_VERSION)
+                || project.gnm.is_some() != (version == VERSION)
+            {
                 return Err(ProjectError::Damaged(
                     "invalid embedded base for project version".into(),
                 ));
@@ -474,7 +505,7 @@ mod tests {
             .is_none());
 
         project.embed_base(EmbeddedBase::encode(&asset).unwrap());
-        assert_eq!(project.version, VERSION);
+        assert_eq!(project.version, EMBEDDED_VERSION);
         let decoded = Project::from_json(&project.to_json()).unwrap();
         let (body, _) = decoded.embedded_asset().unwrap().unwrap();
         assert_eq!(body.mesh.base.positions, asset.mesh.base.positions);
@@ -486,6 +517,34 @@ mod tests {
         assert!(Project::from_json(&project.to_json()).is_err());
         project.version = VERSION;
         project.embedded_base = None;
+        assert!(Project::from_json(&project.to_json()).is_err());
+    }
+
+    #[test]
+    fn gnm_projects_require_both_recipe_and_embedded_surface_in_v3() {
+        let mut asset = asset();
+        asset.catalog = Default::default();
+        asset.render = Some(oxy_mesh::RenderMesh::from_corners([
+            (0, [0., 0.]),
+            (1, [0.5, 0.]),
+            (2, [0., 1.]),
+        ]));
+        let mut project = Project::new(BaseRef::of(&asset));
+        let recipe = oxy_io::gnm::Recipe {
+            variant: "head".into(),
+            sha256: [12; 32],
+            identity: [("face_000".into(), -1.)].into(),
+            expression: Default::default(),
+        };
+        project.embed_gnm(&asset, recipe.clone()).unwrap();
+        let decoded = Project::from_json(&project.to_json()).unwrap();
+        assert_eq!(decoded.version, 3);
+        assert!(decoded.embedded_asset().unwrap().is_some());
+        assert_eq!(decoded.gnm, Some(recipe));
+        project.version = EMBEDDED_VERSION;
+        assert!(Project::from_json(&project.to_json()).is_err());
+        project.version = VERSION;
+        project.gnm = None;
         assert!(Project::from_json(&project.to_json()).is_err());
     }
 

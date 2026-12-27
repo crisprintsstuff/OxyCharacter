@@ -10,6 +10,7 @@ repository = "https://github.com/crisprintsstuff/OxyCharacter"
 rust-version = "1.97.1"
 
 [workspace.dependencies]
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 glam = { version = "0.29", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"

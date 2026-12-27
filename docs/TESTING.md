@@ -156,3 +156,23 @@ or macOS desktop.
 
 In PRs and summaries, list which of the above you ran. Don't claim results for
 steps you didn't run (real GPU, other OSes, other engines).
+
+## 8. Optional GNM workspace
+
+Run `cargo test --workspace gnm_` for synthetic archives, signed weights,
+tiled geometry, project compatibility, workspace visibility and relinking.
+For local original files named gnm_head.npz, gnm_openxr_head.npz and
+gnm_body.npz, run the opt-in check below. Leave model files outside the repo.
+
+```sh
+OXY_GNM_DIR=/path/to/v4_0 cargo test --locked -p oxy-io --test gnm -- --ignored
+```
+
+Use a fresh OXY_USER_DIR. Check that GNM is absent from the mode menu,
+palette and tabs. Toggle it via Window, choose a model, edit both lists,
+undo, redo, save and disable. Restart with the archive moved. Check that
+the GLB from the saved mesh matches the visible edit. Re-enable and try an
+unrelated archive before relinking the renamed one. Verify Reset all, New,
+cancelling file selection and switching between starter and imported bases.
+Inspect screenshots at both compact and full widths and validate a new GLB
+as in §4. Also inspect the macOS menu and Flatpak portal on those platforms.
