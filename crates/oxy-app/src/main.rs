@@ -189,11 +189,7 @@ fn automation(
         }
     }
     if auto.frame == 3 {
-        *orbit = if auto.head {
-            Orbit::head(height.0)
-        } else {
-            Orbit::full_body(height.0)
-        };
+        *orbit = Orbit::frame(&editor, height.0, auto.head);
     }
     let Some(path) = auto.screenshot.clone() else {
         return;

@@ -12,6 +12,9 @@ development branch. Publishing a version starts the build for its GitHub Release
   Head and Body preview models, save a source-independent mesh with relinkable
   controls, and export static GLB. Only GNM projects require .oxyc v3.
 - Inspect and export local models with `oxy gnm info` and `oxy gnm export`.
+- Browse GNM controls in groups, vary identity, and save or load named
+  presets for a linked archive. Frame standalone heads by their bounds
+  and inspect the surface with an optional clay preview.
 
 ## [0.0.3-alpha] — 2026-12-09
 

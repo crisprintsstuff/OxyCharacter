@@ -79,7 +79,7 @@ pub fn ui_system(
         state.accessory_focus = None;
         state.wardrobe_focus = None;
         let (lo, hi) = oxy_io::makehuman::bounds(&ed.asset.mesh.base.positions);
-        *orbit = Orbit::full_body(hi.y - lo.y);
+        *orbit = Orbit::frame(ed, hi.y - lo.y, false);
     }
     let loading_avatar = ed.session().avatar_import_running() || ed.gnm.loading();
     let previous_hover = ed.hovered.take();
@@ -483,10 +483,10 @@ fn window_menu(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState) {
 fn viewport_menu(ui: &mut egui::Ui, ed: &mut Editor, orbit: &mut Orbit, height: f32) {
     egui::containers::menu::MenuButton::new("Viewport").ui(ui, |ui| {
         if ui.button("Frame full body").clicked() {
-            *orbit = Orbit::full_body(height);
+            *orbit = Orbit::frame(ed, height, false);
         }
         if ui.button("Frame head").clicked() {
-            *orbit = Orbit::head(height);
+            *orbit = Orbit::frame(ed, height, true);
         }
         ui.add_enabled_ui(ed.asset.rig.is_some(), |ui| {
             ui.checkbox(&mut ed.show_skeleton, "Show skeleton");

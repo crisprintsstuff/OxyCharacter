@@ -123,8 +123,8 @@ impl Action {
                 state.saved_poses = true;
                 state.inspector_collapsed = false;
             }
-            Self::FrameBody => *orbit = Orbit::full_body(height),
-            Self::FrameHead => *orbit = Orbit::head(height),
+            Self::FrameBody => *orbit = Orbit::frame(ed, height, false),
+            Self::FrameHead => *orbit = Orbit::frame(ed, height, true),
             Self::Skeleton => ed.show_skeleton = !ed.show_skeleton,
             Self::MirrorPose => ed.mirror_pose(),
             Self::Wardrobe => {

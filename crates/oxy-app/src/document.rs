@@ -1144,6 +1144,52 @@ mod tests {
     }
 
     #[test]
+    fn gnm_presets_validate_before_edit_and_respect_disable() {
+        let dir = tmp("gnm-presets");
+        let mut ed = editor(&dir);
+        let mut ui = crate::ui::UiState::default();
+        let input = dir.join("local.npz");
+        crate::gnm_fixture::model(&input, "");
+        ed.toggle_gnm(&mut ui);
+        assert!(ed.open_path(&input));
+        let orbit = crate::scene::Orbit::frame(&ed, 1.7, true);
+        assert_eq!(orbit.target.to_array(), [0.5, 1.5, 0.]);
+        let mut recipe = ed.gnm.shape.as_ref().unwrap().neutral();
+        recipe.expression.insert("jaw_drop".into(), 0.25);
+        ed.edit_gnm(recipe.clone());
+        ed.commit_history();
+        assert!(ed.save_gnm_preset("../bad").is_err());
+        ed.save_gnm_preset("Calm").unwrap();
+        ed.vary_gnm_identity();
+        ed.commit_history();
+        let varied = ed.gnm.snapshot.clone().unwrap();
+        assert_ne!(varied.recipe.identity, recipe.identity);
+        assert_eq!(varied.recipe.expression, recipe.expression);
+        assert!(ed.save_gnm_preset("Calm").is_err());
+        ed.load_gnm_preset("Calm").unwrap();
+        ed.commit_history();
+        assert_eq!(ed.gnm.snapshot.as_ref().unwrap().recipe, recipe);
+        ed.undo();
+        assert_eq!(ed.gnm.snapshot.as_ref().unwrap(), &varied);
+        let bad = dir.join("gnm-presets/preset-Bad.json");
+        recipe.sha256[0] ^= 1;
+        std::fs::write(&bad, serde_json::to_vec(&recipe).unwrap()).unwrap();
+        assert!(ed.load_gnm_preset("Bad").is_err());
+        recipe.sha256[0] ^= 1;
+        recipe.expression.insert("jaw_drop".into(), -0.5);
+        std::fs::write(&bad, serde_json::to_vec(&recipe).unwrap()).unwrap();
+        assert!(ed.load_gnm_preset("Bad").is_err());
+        assert_eq!(ed.gnm.snapshot.as_ref().unwrap(), &varied);
+        ed.gnm.clay = true;
+        ed.toggle_gnm(&mut ui);
+        assert!(!ed.gnm.clay);
+        assert!(ed.load_gnm_preset("Calm").is_err());
+        assert!(ed.save_gnm_preset("Off").is_err());
+        ed.vary_gnm_identity();
+        assert_eq!(ed.gnm.snapshot.as_ref().unwrap(), &varied);
+    }
+
+    #[test]
     fn gnm_failed_or_cancelled_load_preserves_document() {
         let dir = tmp("gnm-cancel");
         let input = dir.join("bad.npz");

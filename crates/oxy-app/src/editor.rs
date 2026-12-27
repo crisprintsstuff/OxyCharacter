@@ -414,7 +414,7 @@ impl Editor {
         self.status = format!("Applied preset “{}”", preset.name);
     }
 
-    fn next_f32(&mut self) -> f32 {
+    pub(crate) fn next_f32(&mut self) -> f32 {
         // xorshift64*
         self.rng ^= self.rng >> 12;
         self.rng ^= self.rng << 25;

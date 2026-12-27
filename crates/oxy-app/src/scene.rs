@@ -48,6 +48,25 @@ impl Orbit {
             distance: height * 0.5,
         }
     }
+    /// Standalone heads can be offset from the origin in the source file.
+    /// Both frame commands must aim at their actual centre, even while unlinked.
+    pub fn frame(ed: &Editor, height: f32, head: bool) -> Self {
+        if let Some(frame) = &ed.gnm.snapshot {
+            if !head || frame.recipe.variant != "body" {
+                let (lo, hi) = oxy_io::makehuman::bounds(&frame.positions);
+                let span = (hi - lo).max_element().max(0.1);
+                let mut orbit = Self::full_body(span);
+                orbit.target = Vec3::from_array(((lo + hi) * 0.5).to_array());
+                return orbit;
+            }
+        }
+        if head {
+            Self::head(height)
+        } else {
+            Self::full_body(height)
+        }
+    }
+
     fn transform(&self) -> Transform {
         let rot = Quat::from_euler(EulerRot::YXZ, self.yaw, -self.pitch, 0.0);
         let eye = self.target + rot * Vec3::new(0.0, 0.0, self.distance);
@@ -135,12 +154,7 @@ pub fn setup(
         ..default()
     });
 
-    let orbit = if editor.gnm.active() {
-        let (lo, hi) = oxy_io::makehuman::bounds(&editor.asset.mesh.base.positions);
-        Orbit::full_body(hi.y - lo.y)
-    } else {
-        Orbit::full_body(1.7)
-    };
+    let orbit = Orbit::frame(&editor, 1.7, false);
     commands.spawn((ViewportCamera, Camera3d::default(), orbit.transform()));
     commands.insert_resource(orbit);
 
@@ -307,7 +321,14 @@ pub fn update_character(
             let colors: Vec<_> = render
                 .uvs
                 .iter()
-                .map(|uv| oxy_io::gnm::tile_color(uv[0] as usize))
+                .map(|uv| {
+                    let color = oxy_io::gnm::tile_color(uv[0] as usize);
+                    if ed.gnm.clay && color[3] > 0. {
+                        [0.58, 0.55, 0.51, 1.]
+                    } else {
+                        color
+                    }
+                })
                 .collect();
             mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
             ed.highlight_dirty = false;

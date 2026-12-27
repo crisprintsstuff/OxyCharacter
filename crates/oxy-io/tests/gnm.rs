@@ -86,7 +86,9 @@ fn gnm_original_archives() {
         ("openxr_head", 17821, 17662, 126, 68),
         ("body", 37105, 37000, 352, 383),
     ] {
+        let start = std::time::Instant::now();
         let shape = Shape::read(&dir.join(format!("gnm_{name}.npz"))).unwrap();
+        let load = start.elapsed();
         let mesh = &shape.template().mesh.base;
         assert_eq!(
             (mesh.vertex_count(), mesh.indices.len() / 6),
@@ -94,6 +96,35 @@ fn gnm_original_archives() {
         );
         assert_eq!(shape.identity_count(), ids);
         assert_eq!(shape.channels().len(), ids + expr);
+        assert_eq!(shape.evaluate(&shape.neutral()).unwrap(), mesh.positions);
+
+        let mut edges = std::collections::HashMap::new();
+        for tri in mesh.indices.as_chunks::<3>().0 {
+            for (a, b) in [(tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])] {
+                *edges.entry((a.min(b), a.max(b))).or_insert(0) += 1;
+            }
+        }
+        let open = edges.values().filter(|&&count| count == 1).count();
+        assert_eq!(open, if name == "body" { 188 } else { 298 });
+
+        let mut recipe = shape.neutral();
+        for channel in shape.channels().iter().take(8) {
+            let value = channel.range.start() * 0.1;
+            recipe.identity.insert(channel.name.clone(), value);
+        }
+        let expression = &shape.channels()[ids];
+        let mut times = Vec::new();
+        for i in 0..101 {
+            let weight = i as f32 / 100.;
+            recipe.expression.insert(expression.name.clone(), weight);
+            let start = std::time::Instant::now();
+            let positions = shape.placed(&recipe).unwrap();
+            times.push(start.elapsed());
+            assert!(positions.iter().all(|p| p.is_finite()));
+        }
+        times.sort();
+        let (median, p95) = (times[50], times[95]);
+        eprintln!("{name} load {load:?}, evaluate median {median:?}, p95 {p95:?}");
         assert_eq!(shape.evaluate(&shape.neutral()).unwrap(), mesh.positions);
     }
 }

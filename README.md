@@ -53,6 +53,10 @@ and adjust Identity or Expression. Use Head or OpenXR Head for a standalone
 head, or Body (preview) for a whole character. The workspace is off by
 default. OxyBrush, Python and network access are unnecessary.
 
+Filter controls by group, use **Vary identity** for small variations, or
+save a named combination of both control lists under **Presets**.
+**Clay preview** shows the form in one colour without changing the export.
+
 Save an .oxyc v3 project to keep the controls and mesh. Older releases
 cannot read it. You can reopen and export a static GLB while the workspace
 is disabled. Re-enable and relink the original file to edit. See the
