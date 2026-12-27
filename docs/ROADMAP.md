@@ -1,6 +1,6 @@
 # OxyCharacter roadmap
 
-**Last updated:** 2026-12-27 (unreleased optional GNM workspace) · **Version:** 0.0.3-alpha
+**Last updated:** 2026-12-27 (GNM presets and reference checks, unreleased) · **Version:** 0.0.3-alpha
 
 Status of each milestone, what's left, and what comes next. Design and
 algorithms behind them are in [PLAN.md](PLAN.md); decisions in [adr/](adr/).
@@ -26,7 +26,8 @@ Legend: ✅ done · 🚧 in progress · ⏳ planned · ❔ needs a decision
 ## Character authoring
 
 The optional [GNM workspace](specs/gnm.md) supports local v4.0 shape
-editing and static export in development. Verify original archives and
+editing, named presets, identity variations and static export in development.
+Verify original archives with the [reference check](TESTING.md#8-optional-gnm-workspace) and
 packaged builds before release. Body rigging, materials, wardrobe and
 sculpt transfer remain follow-ups in [ADR 0022](adr/0022-optional-gnm-workspace.md).
 

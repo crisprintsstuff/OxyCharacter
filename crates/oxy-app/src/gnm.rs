@@ -1,5 +1,7 @@
 //! The optional workspace owns the live archive. Projects and history own
 //! only the committed surface and recipe, including while editing is off.
+mod library;
+
 use crate::{
     document::PathDialog,
     editor::Editor,
@@ -16,10 +18,19 @@ use std::{
     thread::JoinHandle,
 };
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub struct Snapshot {
     pub recipe: Recipe,
     pub positions: Vec<oxy_io::glam::Vec3>,
+}
+
+impl PartialEq for Snapshot {
+    fn eq(&self, other: &Self) -> bool {
+        // The saved state, history and live document usually share the same
+        // immutable snapshot. Avoid scanning the entire body on idle frames.
+        std::ptr::eq(self, other)
+            || (self.recipe == other.recipe && self.positions == other.positions)
+    }
 }
 
 struct Load {
@@ -36,6 +47,10 @@ pub struct Workspace {
     expression: bool,
     query: String,
     edited: bool,
+    group: Option<&'static str>,
+    page: usize,
+    preset: String,
+    pub clay: bool,
 }
 
 impl Workspace {
@@ -78,6 +93,10 @@ impl Editor {
             state.inspector_collapsed = false;
         } else {
             self.gnm.shape = None;
+            if self.gnm.clay {
+                self.gnm.clay = false;
+                self.highlight_dirty = true;
+            }
             self.gnm.cancel();
             if state.right_mode == RightMode::Gnm {
                 state.right_mode = if self.gnm.active() {
@@ -162,6 +181,14 @@ impl Editor {
 
     pub(crate) fn edit_gnm(&mut self, recipe: Recipe) {
         let Some(shape) = &self.gnm.shape else { return };
+        if self
+            .gnm
+            .snapshot
+            .as_ref()
+            .is_some_and(|s| s.recipe == recipe)
+        {
+            return;
+        }
         match shape.placed(&recipe) {
             Ok(positions) => {
                 self.asset.mesh.base.positions.clone_from(&positions);
@@ -170,6 +197,60 @@ impl Editor {
             }
             Err(e) => self.status = e.to_string(),
         }
+    }
+}
+
+// Group only explicit labels. Numbered components have no anatomical meaning.
+fn group(name: &str) -> &'static str {
+    let name = name.to_ascii_lowercase();
+    if name.starts_with("skel_") {
+        "Skeleton"
+    } else if name.starts_with("upper_face") {
+        "Upper face"
+    } else if name.starts_with("lower_face") {
+        "Lower face"
+    } else if name.starts_with("face") {
+        "Face"
+    } else if name.starts_with("body") {
+        "Body"
+    } else if name.starts_with("eye") || name.starts_with("brow") {
+        "Eyes and brows"
+    } else if name.starts_with("jaw") || name.starts_with("mouth") || name.starts_with("lip") {
+        "Mouth and jaw"
+    } else if name.starts_with("tongue") {
+        "Tongue"
+    } else {
+        "Other"
+    }
+}
+
+impl Editor {
+    /// Vary a small random subset of identity controls. The expression and
+    /// controls outside the selected group stay exactly as they were.
+    pub(crate) fn vary_gnm_identity(&mut self) {
+        let (Some(shape), Some(frame)) = (&self.gnm.shape, &self.gnm.snapshot) else {
+            return;
+        };
+        if self.gnm.expression {
+            return;
+        }
+        let mut recipe = frame.recipe.clone();
+        let mut candidates: Vec<_> = shape.channels()[..shape.identity_count()]
+            .iter()
+            .filter(|c| self.gnm.group.is_none_or(|g| g == group(&c.name)))
+            .map(|c| (c.name.clone(), *c.range.end()))
+            .collect();
+        for _ in 0..candidates.len().min(8) {
+            let i = (self.next_f32() * candidates.len() as f32) as usize;
+            let (name, limit) = candidates.swap_remove(i);
+            let value = (self.next_f32() - 0.5) * limit * 0.4;
+            if value == 0. {
+                recipe.identity.remove(&name);
+            } else {
+                recipe.identity.insert(name, value);
+            }
+        }
+        self.edit_gnm(recipe);
     }
 }
 
@@ -196,8 +277,11 @@ pub fn summary(ui: &mut Ui, ed: &mut Editor) {
         frame.positions.len(),
         ed.asset.mesh.base.indices.len() / 3
     ));
-    ui.weak("Static mesh • No skeleton or textures");
-    if ed.gnm.shape.is_none() {
+    if ui.checkbox(&mut ed.gnm.clay, "Clay preview").changed() {
+        ed.highlight_dirty = true;
+    }
+    let g = &mut ed.gnm;
+    let Some(shape) = g.shape.as_ref() else {
         if ed.session().gnm_enabled {
             ui.label("Choose the original model to restore the saved controls.");
             if ui.button("Relink model…").clicked() {
@@ -207,58 +291,133 @@ pub fn summary(ui: &mut Ui, ed: &mut Editor) {
             ui.label("To edit, enable GNM workspace in the Window menu.");
         }
         return;
-    }
-    ui.add_space(8.);
+    };
+    let (id, expr) = shape.channels().split_at(shape.identity_count());
+    let was_expression = g.expression;
     ui.horizontal(|ui| {
-        ui.selectable_value(&mut ed.gnm.expression, false, "Identity");
-        ui.selectable_value(&mut ed.gnm.expression, true, "Expression");
+        ui.selectable_value(&mut g.expression, false, "Identity");
+        ui.selectable_value(&mut g.expression, true, "Expression");
     });
-    ui.add(egui::TextEdit::singleline(&mut ed.gnm.query).hint_text("Search controls"));
-    ui.checkbox(&mut ed.gnm.edited, "Edited only");
-    if ui.button("Reset all").clicked() {
-        if let Some(shape) = &ed.gnm.shape {
-            ed.edit_gnm(shape.neutral());
-        }
+    if g.expression != was_expression {
+        g.group = None;
+        g.query.clear();
+        g.page = 0;
     }
+    let mut groups = std::collections::BTreeSet::new();
+    for c in if g.expression { expr } else { id } {
+        groups.insert(group(&c.name));
+    }
+    let old = (g.group, g.edited);
+    ui.horizontal(|ui| {
+        egui::ComboBox::from_id_salt("gnm-group")
+            .selected_text(g.group.unwrap_or("All groups"))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut g.group, None, "All groups");
+                for label in groups {
+                    ui.selectable_value(&mut g.group, Some(label), label);
+                }
+            });
+        ui.checkbox(&mut g.edited, "Edited only");
+    });
+    let search = egui::TextEdit::singleline(&mut g.query).hint_text("Search controls");
+    if ui.add(search).changed() || old != (g.group, g.edited) {
+        g.page = 0;
+    }
+    ui.horizontal_wrapped(|ui| {
+        library::menu(ui, ed);
+        if !ed.gnm.expression
+            && ui
+                .button("Vary identity")
+                .on_hover_text("Vary up to eight controls in the selected group")
+                .clicked()
+        {
+            ed.vary_gnm_identity();
+        }
+        if ui.button("Reset all").clicked() {
+            if let Some(shape) = &ed.gnm.shape {
+                ed.edit_gnm(shape.neutral());
+            }
+        }
+    });
 }
 
 pub fn controls(ui: &mut Ui, ed: &mut Editor) {
-    let g = &ed.gnm;
+    const PAGE: usize = 24;
+    let g = &mut ed.gnm;
     let (Some(shape), Some(frame)) = (&g.shape, &g.snapshot) else {
         ui.weak("No linked model");
         return;
     };
     let (id, expr) = shape.channels().split_at(shape.identity_count());
-    let mut recipe = frame.recipe.clone();
     let (channels, values) = if g.expression {
-        (expr, &mut recipe.expression)
+        (expr, &frame.recipe.expression)
     } else {
-        (id, &mut recipe.identity)
+        (id, &frame.recipe.identity)
     };
     let search = g.query.to_lowercase().replace(' ', "_");
-    for c in channels {
-        if !c.name.to_lowercase().contains(&search) || (g.edited && !values.contains_key(&c.name)) {
-            continue;
-        }
+    let matches: Vec<_> = channels
+        .iter()
+        .filter(|c| g.group.is_none_or(|label| group(&c.name) == label))
+        .filter(|c| search.is_empty() || c.name.to_lowercase().contains(&search))
+        .filter(|c| !g.edited || values.contains_key(&c.name))
+        .collect();
+    if matches.is_empty() {
+        g.page = 0;
+        ui.weak("No matching controls");
+        return;
+    }
+    let last = (matches.len() - 1) / PAGE;
+    g.page = g.page.min(last);
+    if last > 0 {
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(g.page > 0, egui::Button::new("Back"))
+                .clicked()
+            {
+                g.page -= 1;
+            }
+            ui.label(format!("{} / {}", g.page + 1, last + 1));
+            if ui
+                .add_enabled(g.page < last, egui::Button::new("Next"))
+                .clicked()
+            {
+                g.page += 1;
+            }
+        });
+    }
+    let mut change = None;
+    for c in matches.into_iter().skip(g.page * PAGE).take(PAGE) {
         let mut value = values.get(&c.name).copied().unwrap_or_default();
-        ui.push_id(&c.name, |ui| {
+        ui.push_id((g.expression, &c.name), |ui| {
             ui.label(c.name.replace('_', " "));
             ui.horizontal(|ui| {
                 let changed = ui
                     .add(egui::Slider::new(&mut value, c.range.clone()).smart_aim(false))
                     .changed();
-                if ui.small_button("Reset").clicked() || (changed && value == 0.) {
-                    values.remove(&c.name);
+                if ui.small_button("Reset").clicked() {
+                    change = Some((c.name.clone(), 0.));
                 } else if changed {
-                    values.insert(c.name.clone(), value);
+                    change = Some((c.name.clone(), value));
                 }
             });
         });
     }
-    if recipe != frame.recipe {
+    if let Some((name, value)) = change {
+        let mut recipe = frame.recipe.clone();
+        let values = if g.expression {
+            &mut recipe.expression
+        } else {
+            &mut recipe.identity
+        };
+        if value == 0. {
+            values.remove(&name);
+        } else {
+            values.insert(name, value);
+        }
         ed.edit_gnm(recipe);
     }
 }
+
 pub fn export_summary(ui: &mut Ui, ed: &Editor) {
     ui.strong(&ed.asset.meta.name);
     ui.label("Static mesh with separate UV regions. No rig, textures or blendshapes.");
@@ -269,5 +428,19 @@ pub fn export_summary(ui: &mut Ui, ed: &Editor) {
 pub fn export_button(ui: &mut Ui, ed: &mut Editor) {
     if ui.button("Export static GLB…").clicked() {
         ui::request_dialog(ed, PathDialog::Export);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::group;
+
+    #[test]
+    fn gnm_groups_only_recognized_source_labels() {
+        assert_eq!(group("skel_bone0"), "Skeleton");
+        assert_eq!(group("lower_face_region_000"), "Lower face");
+        assert_eq!(group("jaw_drop"), "Mouth and jaw");
+        assert_eq!(group("EyeClosedLeft"), "Eyes and brows");
+        assert_eq!(group("component_14"), "Other");
     }
 }

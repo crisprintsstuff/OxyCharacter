@@ -113,7 +113,10 @@ on each supported rig. See [ADR 0020](adr/0020-pose-bone-picker.md).
 
 The [GNM spec](specs/gnm.md) covers a separate source topology and a local
 model reader in oxy-io. Project v3 embeds a static .oxyb snapshot and a
-digest-bound recipe. v1 and v2 keep their original formats. See
+digest-bound recipe. v1 and v2 keep their original formats. Local GNM
+presets reuse the recipe and validate against the linked model before
+applying a single edit. Group, page, search and clay preview are transient.
+See
 [ADR 0022](adr/0022-optional-gnm-workspace.md) for the planned rollout.
 
 ## 3. Core algorithms (our own designs)

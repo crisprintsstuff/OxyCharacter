@@ -165,8 +165,35 @@ For local original files named gnm_head.npz, gnm_openxr_head.npz and
 gnm_body.npz, run the opt-in check below. Leave model files outside the repo.
 
 ```sh
-OXY_GNM_DIR=/path/to/v4_0 cargo test --locked -p oxy-io --test gnm -- --ignored
+export OXY_GNM_DIR=/path/to/v4_0
+cargo test --release --locked -p oxy-io --test gnm -- --ignored --nocapture
 ```
+
+Check the printed load times and median and 95th percentile timings for
+101 evaluations. These exclude rendering. Measure peak resident memory
+separately with `/usr/bin/time -v` on Linux for an individual CLI export.
+Record CPU, build profile, archive and viewport frame rate during dragging.
+
+For parity, use a development environment with NumPy and the
+[Google GNM Shape package](https://github.com/google/GNM/tree/69a73d4e70c0daacdb2af9e71cc8e52260868781/gnm/shape)
+installed. The script reads only the specified local models. Run from
+the repository root.
+
+```sh
+cargo build --release --locked -p oxy-cli
+python tools/validate-gnm.py target/release/oxy "$OXY_GNM_DIR"
+```
+
+This compares the indexed corners of each exported GLB to Google's bind
+pose and quad UDIM results after grounding and conversion to tile-local UVs.
+It covers neutral, positive, negative, expression, mixed and Body skeletal
+cases. Maximum coordinate error must be at most 0.00001 m, UV error at most
+0.000001. Temporary exports are discarded. Record failures per variant.
+Do not infer original-model parity from synthetic CI tests.
+
+Save a named preset, vary one group, apply the preset and undo. Try
+loading it with another variant linked. Check that clay preview is absent
+from exports and that both frame commands centre a standalone head.
 
 Use a fresh OXY_USER_DIR. Check that GNM is absent from the mode menu,
 palette and tabs. Toggle it via Window, choose a model, edit both lists,

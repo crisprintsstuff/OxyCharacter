@@ -192,7 +192,8 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     write_staged(path, bytes, true)
 }
 
-pub(crate) fn write_new_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+/// Publish a complete new file atomically, refusing any existing destination.
+pub fn write_new_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     write_staged(path, bytes, false)
 }
 
