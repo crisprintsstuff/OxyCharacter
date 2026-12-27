@@ -1,6 +1,6 @@
 # OxyCharacter roadmap
 
-**Last updated:** 2026-12-27 (GNM presets and reference checks, unreleased) · **Version:** 0.0.3-alpha
+**Last updated:** 2026-12-27 (GNM Body posing, unreleased) · **Version:** 0.0.3-alpha
 
 Status of each milestone, what's left, and what comes next. Design and
 algorithms behind them are in [PLAN.md](PLAN.md); decisions in [adr/](adr/).
@@ -26,10 +26,11 @@ Legend: ✅ done · 🚧 in progress · ⏳ planned · ❔ needs a decision
 ## Character authoring
 
 The optional [GNM workspace](specs/gnm.md) supports local v4.0 shape
-editing, named presets, identity variations and static export in development.
-Verify original archives with the [reference check](TESTING.md#8-optional-gnm-workspace) and
-packaged builds before release. Body rigging, materials, wardrobe and
-sculpt transfer remain follow-ups in [ADR 0022](adr/0022-optional-gnm-workspace.md).
+editing, presets, identity variations and [64-joint Body posing](adr/0023-gnm-body.md).
+Static export bakes the current pose. The Body reference check covers
+control-joint skinning. Head archive checks and packaged builds remain
+release checks. Next steps include editable rig export, twist helpers,
+materials, wardrobe and sculpt transfer under [ADR 0022](adr/0022-optional-gnm-workspace.md).
 
 [Shape capture and parity gaps](specs/capture-shape-morph.md) tracks
 body shaping, wardrobe authoring and production export. The Morph workspace

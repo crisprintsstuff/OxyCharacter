@@ -11,7 +11,7 @@ untitled character. Head and OpenXR Head are standalone models. Choose Body
 the previous character in place. File → New returns to the startup base.
 
 Browse Identity and Expression by name. Enter a value or drag the slider.
-Use **Edited only**, reset a channel or reset both lists together. Numbered
+Use **Edited only**, reset a channel or use **Reset shape** to clear both lists. Numbered
 components can affect several features. OpenXR expressions use 0–1,
 ordinary components use −3 to 3 and skeletal controls have per-bone ranges.
 
@@ -34,8 +34,30 @@ on disable or document replacement and has no effect on saves or exports.
 For standalone heads either frame command centres the current surface,
 even if only the saved snapshot is available.
 
-Saving embeds the evaluated surface and settings in an .oxyc v3 project.
-Older editors cannot open it. The project omits the model archive and its path.
+## Pose a linked Body
+
+Open **Pose**, select a control and move the X, Y and Z sliders to rotate
+it in local degrees. An asterisk marks a rotated control. **Show skeleton**
+displays the hierarchy and highlights the selected joint. Use **Reset joint**
+or **Reset pose** to clear rotations. Shape edits, variations and presets
+keep the pose. Rotations are undoable. Head variants have no Pose tab.
+
+Body uses 64 control joints. The optional 24 twist helpers are omitted, so
+large twists can pinch the surface. Rotations have no anatomical constraints.
+Static export bakes the result. For a scripted pose, pass a rotation once per
+joint. Put `--report` immediately after the output path for JSON containing
+world joint positions in metres and maximum four-weight reduction error.
+
+```sh
+oxy gnm export gnm_body.npz bent.glb --report --rotate right_elbow=60,0,0 --rotate left_arm=0,0,35
+```
+
+## Save and recover
+
+Saving embeds the evaluated surface and settings in an .oxyc v3 project
+at rest. A posed Body requires v4 to preserve rotations. Reset pose before
+saving a separate v3 copy if an older GNM editor needs to open it.
+The project omits the model archive and its path.
 Reopen, choose **Relink model…** and select the same file to resume editing.
 A renamed file works. Changing the archive bytes, even by repacking it,
 changes its fingerprint. An unsuccessful relink leaves the saved mesh intact.

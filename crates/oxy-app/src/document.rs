@@ -406,6 +406,7 @@ impl Editor {
                 .clone_from(&snapshot.positions);
         }
         self.gnm.snapshot.clone_from(&state.gnm);
+        self.gnm.restore_joints();
         self.params = state.params.clone();
         self.skin = state.skin;
         self.pose = state.pose.min(oxy_rig::pose::PRESETS.len() - 1);
@@ -564,7 +565,7 @@ impl Editor {
         let snap = self.snapshot();
         let mut p = Project::new(BaseRef::of(&self.asset));
         if let Some(frame) = &snap.gnm {
-            p.embed_gnm(&self.asset, frame.recipe.clone())?;
+            p.embed_gnm_pose(&self.asset, frame.recipe.clone(), frame.pose.clone())?;
         } else if let Some(bundle) = &self.session().embedded_base {
             p.embed_base(bundle.clone());
         }
@@ -635,7 +636,7 @@ impl Editor {
         &mut self,
         asset: CharacterAsset,
         bundle: Option<EmbeddedBase>,
-        recipe: Option<oxy_io::gnm::Recipe>,
+        gnm: Option<(oxy_io::gnm::Recipe, oxy_io::gnm::BodyPose)>,
     ) {
         let mut session = self.session.take().expect("session initialised");
         let keep_home = session.embedded_base.is_none() && bundle.is_some();
@@ -646,9 +647,10 @@ impl Editor {
         let mut next = Editor::new(asset, &session.user_dir);
         next.base_revision = self.base_revision.wrapping_add(1);
         next.bridge.launch = self.bridge.launch;
-        if let Some(recipe) = recipe {
+        if let Some((recipe, pose)) = gnm {
             next.gnm.snapshot = Some(Arc::new(crate::gnm::Snapshot {
                 recipe,
+                pose,
                 positions: next.asset.mesh.base.positions.clone(),
             }));
         } else {
@@ -688,9 +690,13 @@ impl Editor {
 
     pub fn activate_gnm(&mut self, shape: oxy_io::gnm::Shape) -> Result<(), String> {
         let mut asset = shape.template().clone();
-        asset.mesh.base.positions = shape.placed(&shape.neutral()).map_err(|e| e.to_string())?;
+        let recipe = shape.neutral();
+        let pose = Default::default();
+        let frame = shape.posed(&recipe, &pose).map_err(|e| e.to_string())?;
+        asset.mesh.base.positions = frame.positions;
         let bundle = EmbeddedBase::encode(&asset).map_err(|e| e.to_string())?;
-        self.replace_base(asset, Some(bundle), Some(shape.neutral()));
+        self.replace_base(asset, Some(bundle), Some((recipe, pose)));
+        self.gnm.joints = frame.joints;
         self.gnm.shape = Some(shape);
         self.finish_open(None, vec![]);
         self.status = "Opened GNM Shape 4.0".into();
@@ -793,7 +799,11 @@ impl Editor {
     fn load_project_contents(&mut self, path: &Path) -> oxy_project::Result<Vec<String>> {
         let mut project = Project::load(path)?;
         if let Some((asset, bundle)) = project.embedded_asset()? {
-            self.replace_base(asset, Some(bundle), project.gnm.clone());
+            self.replace_base(
+                asset,
+                Some(bundle),
+                project.gnm.clone().map(|r| (r, project.gnm_pose.clone())),
+            );
         } else {
             self.restore_home_base();
         }
@@ -1141,6 +1151,70 @@ mod tests {
         assert!(!restarted.gnm.active());
         assert_eq!(restarted.asset.meta.name, "tetra");
         assert!(restarted.session().gnm_enabled);
+    }
+
+    #[test]
+    fn gnm_body_pose_survives_shape_undo_disable_save_and_relink() {
+        let dir = tmp("gnm-body");
+        let mut ed = editor(&dir);
+        let mut ui = crate::ui::UiState::default();
+        let input = dir.join("body.npz");
+        crate::gnm_fixture::variant_model(&input, "body", "");
+        ed.toggle_gnm(&mut ui);
+        assert!(ed.open_path(&input));
+        let rest = ed.asset.mesh.base.positions.clone();
+        let joints = ed.gnm.joints.clone();
+        assert_eq!(joints.len(), 64);
+        ed.pose_gnm([("left_elbow".into(), [0.; 3])].into())
+            .unwrap();
+        assert_eq!(ed.build_project().unwrap().version, 3);
+        assert!(ed.pose_gnm([("bad".into(), [0.; 3])].into()).is_err());
+        let pose: oxy_io::gnm::BodyPose = [("left_elbow".into(), [0., 0., 90.])].into();
+        ed.pose_gnm(pose.clone()).unwrap();
+        ed.commit_history();
+        let bent = ed.asset.mesh.base.positions.clone();
+        assert_ne!(rest, bent);
+        assert_ne!(ed.gnm.joints, joints);
+        ed.undo();
+        assert_eq!(ed.asset.mesh.base.positions, rest);
+        assert_eq!(ed.gnm.joints, joints);
+        assert_eq!(ed.build_project().unwrap().version, 3);
+        ed.redo();
+        assert_eq!(ed.asset.mesh.base.positions, bent);
+        let mut recipe = ed.gnm.shape.as_ref().unwrap().neutral();
+        recipe.identity.insert("skel_0".into(), 0.25);
+        ed.edit_gnm(recipe.clone());
+        ed.commit_history();
+        let shaped = ed.asset.mesh.base.positions.clone();
+        assert_ne!(shaped, bent);
+        assert_eq!(ed.gnm.snapshot.as_ref().unwrap().pose, pose);
+        ed.toggle_gnm(&mut ui);
+        assert!(ed.gnm.joints.is_empty());
+        assert!(ed.pose_gnm(Default::default()).is_err());
+        let path = dir.join("posed.oxyc");
+        assert!(ed.save_project(&path));
+        let mut restarted = editor(&dir);
+        assert!(restarted.open_project(&path));
+        assert!(!restarted.session().gnm_enabled);
+        assert_eq!(restarted.asset.mesh.base.positions, shaped);
+        let project = restarted.build_project().unwrap();
+        assert_eq!(project.version, 4);
+        assert_eq!(project.gnm_pose, pose);
+        restarted.toggle_gnm(&mut ui);
+        restarted.load_gnm(input, true);
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while restarted.gnm.loading() && std::time::Instant::now() < end {
+            restarted.poll_gnm();
+            std::thread::yield_now();
+        }
+        assert_eq!(restarted.gnm.joints.len(), 64, "{}", restarted.status);
+        assert_eq!(restarted.asset.mesh.base.positions, shaped);
+        assert!(!restarted.has_unsaved_changes());
+        restarted.pose_gnm(Default::default()).unwrap();
+        let after = restarted.build_project().unwrap();
+        assert_eq!(after.gnm, Some(recipe));
+        assert_eq!(after.version, 3);
+        assert_ne!(restarted.asset.mesh.base.positions, shaped);
     }
 
     #[test]

@@ -174,7 +174,7 @@ Check the printed load times and median and 95th percentile timings for
 separately with `/usr/bin/time -v` on Linux for an individual CLI export.
 Record CPU, build profile, archive and viewport frame rate during dragging.
 
-For parity, use a development environment with NumPy and the
+For parity, use a development environment with NumPy, SciPy and the
 [Google GNM Shape package](https://github.com/google/GNM/tree/69a73d4e70c0daacdb2af9e71cc8e52260868781/gnm/shape)
 installed. The script reads only the specified local models. Run from
 the repository root.
@@ -191,6 +191,27 @@ cases. Maximum coordinate error must be at most 0.00001 m, UV error at most
 0.000001. Temporary exports are discarded. Record failures per variant.
 Do not infer original-model parity from synthetic CI tests.
 
+To test only the approved Body archive, run the following with the same
+environment. These commands never fetch weights.
+
+```sh
+cargo test --release --locked -p oxy-io --test gnm gnm_original_body -- --ignored --nocapture
+python tools/validate-gnm.py target/release/oxy "$OXY_GNM_DIR" --body-only
+```
+
+Body uses Google's `without_helper_joints()` as its reference. Compare 64
+joint positions and every exported corner for rest, shoulder, elbow, twist,
+gaze, mirrored arms, hand and leg poses. SciPy converts XYZ degrees to
+rotation vectors. Each position component must agree within 0.00001 m.
+Report the maximum additional Euclidean error if limited to four weights.
+The Rust timing loop includes a bent elbow on Body.
+
+In a scratch profile, enable the workspace and open a local Body.
+Use `--gnm-rotate right_elbow=60,0,0 --pose-tab --skeleton` with the
+editor's `--open` and screenshot flags for a scripted inspection. Verify
+rotations survive shape edits, undo, saving v4, disabling and relinking.
+Reset pose and check the next save is v3. Validate the baked GLB as in §4.
+
 Save a named preset, vary one group, apply the preset and undo. Try
 loading it with another variant linked. Check that clay preview is absent
 from exports and that both frame commands centre a standalone head.
@@ -199,7 +220,7 @@ Use a fresh OXY_USER_DIR. Check that GNM is absent from the mode menu,
 palette and tabs. Toggle it via Window, choose a model, edit both lists,
 undo, redo, save and disable. Restart with the archive moved. Check that
 the GLB from the saved mesh matches the visible edit. Re-enable and try an
-unrelated archive before relinking the renamed one. Verify Reset all, New,
+unrelated archive before relinking the renamed one. Verify Reset shape, New,
 cancelling file selection and switching between starter and imported bases.
 Inspect screenshots at both compact and full widths and validate a new GLB
 as in §4. Also inspect the macOS menu and Flatpak portal on those platforms.

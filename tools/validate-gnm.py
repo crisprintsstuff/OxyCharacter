@@ -14,6 +14,7 @@ from time import perf_counter
 
 import numpy as np
 from gnm.shape import gnm_numpy, gnm_udim
+from scipy.spatial.transform import Rotation
 
 
 TILES = ("Skin", "Left eye", "Left cornea", "Right eye", "Right cornea",
@@ -72,14 +73,31 @@ def check(oxy, archive, variant, work):
         "mixed": ({ordinary[0]: -0.2, ordinary[-1]: 0.3},
                   {0: 0.15, len(expr) - 1: 0.4}),
     }
+    poses = {}
     if variant == "body":
+        # The control skeleton has 64 joints. Compare to the same LBS model,
+        # without the procedural deformation helpers. SciPy independently
+        # converts intrinsic XYZ degrees to Google's axis-angle radians.
+        model = model.without_helper_joints()
+        poses = {
+            "shoulder": {"left_shoulder": (0, 0, 25), "left_arm": (35, 0, 0)},
+            "elbow": {"right_elbow": (65, 0, 0)},
+            "twist": {"left_arm": (0, 45, 0), "left_elbow": (0, 30, 0)},
+            "gaze": {"left_eye": (0, 15, 0), "right_eye": (0, 15, 0)},
+            "mirror": {"right_arm": (0, 0, -40), "left_arm": (0, 0, 40)},
+            "hand": {"left_hand_index_1": (45, -12, 18), "left_hand": (0, 20, 10)},
+            "leg": {"hips": (0, 10, 0), "right_leg": (-30, 0, 0), "right_knee": (55, 0, 0)},
+        }
         bones = [i for i, name in enumerate(ids) if name.startswith("skel_")]
         scale = np.linalg.norm(np.asarray(model.skeletal_pca_mapping)[:, 0])
         cases["skeletal"] = ({bones[0]: float(scale / 2)}, {})
 
+        for label in poses:
+            cases[label] = ({bones[0]: float(scale / 2), ordinary[0]: -0.3}, {0: 0.2})
+
     for label, (identity, expression) in cases.items():
         output = work / f"{variant}-{label}.glb"
-        args = [str(oxy), "gnm", "export", str(archive), str(output)]
+        args = [str(oxy), "gnm", "export", str(archive), str(output), "--report"]
         i = np.zeros(len(ids), dtype=np.float32)
         e = np.zeros(len(expr), dtype=np.float32)
         for index, value in identity.items():
@@ -88,15 +106,31 @@ def check(oxy, archive, variant, work):
         for index, value in expression.items():
             args.extend(["--expression", f"{expr[index]}={value}"])
             e[index] = value
+        if variant == "body":
+            rotations = np.zeros((model.num_joints, 3), dtype=np.float32)
+            for name, angles in poses.get(label, {}).items():
+                args.extend(["--rotate", name + "=" + ",".join(map(str, angles))])
+                rotations[list(model.joint_names).index(name)] = Rotation.from_euler(
+                    "XYZ", angles, degrees=True).as_rotvec()
         start = perf_counter()
-        subprocess.run(args, check=True)
+        report = json.loads(subprocess.check_output(args))
         elapsed = perf_counter() - start
         actual = read_glb(output)
         if set(actual) != set(TILES):
             raise ValueError(f"Missing exported regions for {variant}")
         positions = np.array(model.vertex_positions_bind_pose(i, e), copy=True)
         floor = positions if variant == "body" else np.asarray(model.template_vertex_positions)
-        positions[:, 1] -= floor[:, 1].min()
+        offset = float(floor[:, 1].min())
+        if variant == "body":
+            translation = np.zeros(3, dtype=np.float32)
+            positions = model(identity=i, expression=e, rotations=rotations, translation=translation)
+            joints = model.get_posed_joint_transforms(i, rotations, translation)[:, :3, 3].copy()
+            joints[:, 1] -= offset
+            measured = np.array([report["joints"][name] for name in model.joint_names])
+            np.testing.assert_allclose(measured, joints, rtol=0, atol=1e-5, equal_nan=False)
+            print(f"joints {np.abs(joints - measured).max():.3g} m, "
+                  f"four-weight loss {report['four_weight_error_m']:.3g} m", end=" | ")
+        positions[:, 1] -= offset
         errors = []
         for tile, name in enumerate(TILES, 1001):
             mask = tiles == tile
@@ -113,9 +147,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("oxy", type=Path)
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--body-only", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="oxy-gnm-") as work:
-        for variant in ("head", "openxr_head", "body"):
+        variants = ("body",) if args.body_only else ("head", "openxr_head", "body")
+        for variant in variants:
             archive = args.directory / f"gnm_{variant}.npz"
             check(args.oxy.resolve(), archive, variant, Path(work))
 

@@ -137,5 +137,87 @@ pub fn variant_model(path: &Path, variant: &str, damage: &str) {
         "1, 8, 3",
         &floats(&basis),
     );
+    if variant == "body" && damage != "no_rig" {
+        body_controls(&mut z, damage);
+    }
     z.finish().unwrap();
+}
+
+fn body_controls(z: &mut ZipWriter<File>, damage: &str) {
+    array(
+        z,
+        "rotation_frame",
+        "<U12",
+        "",
+        &strings(&["bone_aligned"], 12),
+    );
+    let mut labels: Vec<_> = (0..64).map(|i| format!("control_{i}")).collect();
+    labels[0] = "hips".into();
+    labels[1] = "left_elbow".into();
+    labels[3] = "left_eye".into();
+    if damage == "duplicate" {
+        labels[8] = "hips".into();
+    }
+    let names: Vec<_> = labels.iter().map(String::as_str).collect();
+    array(z, "joint_names", "<U19", "64,", &strings(&names, 19));
+    let mut parents = [0i32; 64];
+    parents[0] = -1;
+    parents[2] = if damage == "parent" { 2 } else { 1 };
+    array(
+        z,
+        "joint_parent_indices",
+        "<i4",
+        "64,",
+        &parents
+            .into_iter()
+            .flat_map(i32::to_le_bytes)
+            .collect::<Vec<_>>(),
+    );
+    let mut joints = [0.; 64 * 3];
+    joints[6] = 1.;
+    array(
+        z,
+        "template_joint_positions",
+        "<f4",
+        "64, 3",
+        &floats(&joints),
+    );
+    let mut deltas = vec![0.; 61 * 64 * 3];
+    deltas[3] = 0.5;
+    deltas[9] = 0.25;
+    array(
+        z,
+        "joint_identity_basis",
+        "<f4",
+        "61, 64, 3",
+        &floats(&deltas),
+    );
+    let mut frames = [1., 0., 0., 0., 1., 0., 0., 0., 1.].repeat(64);
+    // Local X at control_6 points down world Y.
+    frames[54..63].copy_from_slice(&[0., 1., 0., -1., 0., 0., 0., 0., 1.]);
+    if damage == "rotation" {
+        frames[0] = -1.;
+    }
+    array(
+        z,
+        "bone_aligned_template_joint_orientations",
+        "<f4",
+        "64, 3, 3",
+        &floats(&frames),
+    );
+    let mut weights = [0.; 64 * 8];
+    weights[..8].fill(1.);
+    weights[1] = 0.;
+    weights[9] = 1.;
+    weights[2] = 0.21;
+    weights[10] = 0.16;
+    for j in [3, 4, 5] {
+        weights[j * 8 + 2] = 0.21;
+    }
+    weights[3] = 0.;
+    weights[6 * 8 + 3] = 1.;
+    if damage == "weight" {
+        weights[0] = 0.;
+    }
+    array(z, "skinning_weights", "<f4", "64, 8", &floats(&weights));
 }

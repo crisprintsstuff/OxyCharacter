@@ -10,11 +10,15 @@ development branch. Publishing a version starts the build for its GitHub Release
 
 - Optional GNM Shape 4.0 workspace, off by default. Edit local Head, OpenXR
   Head and Body preview models, save a source-independent mesh with relinkable
-  controls, and export static GLB. Only GNM projects require .oxyc v3.
+  controls, and export static GLB. Unposed GNM projects use .oxyc v3.
 - Inspect and export local models with `oxy gnm info` and `oxy gnm export`.
 - Browse GNM controls in groups, vary identity, and save or load named
   presets for a linked archive. Frame standalone heads by their bounds
   and inspect the surface with an optional clay preview.
+- Pose a linked GNM Body using 64 controls with identity-dependent joint
+  positions, a skeleton overlay and linear blend skinning. Save rotations
+  in .oxyc v4 or bake them into a static GLB. The CLI accepts `--rotate`
+  and can report posed joint coordinates.
 
 ## [0.0.3-alpha] — 2026-12-09
 
