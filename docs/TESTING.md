@@ -244,6 +244,27 @@ a weight within 0–1. In Godot compare the imported defaults to the generated
 mesh instances. Check that disabling the workspace clears export choices
 and that a saved snapshot still exports with no skin or targets.
 
+#### Original Head verification
+
+The 2026-12-27 Linux checks used the [recorded v4.0 archives](../assets/LICENSES.md)
+and the Google reference revision above. For each Head, all five static
+cases passed with a maximum coordinate error below 0.00000003 m. All
+seven regions passed the UV tolerance. The following additional checks
+ran locally outside ordinary CI.
+
+- Export all 383 Head expressions in batches of up to 68 and the 68 OpenXR
+  Head channels together. For each region, expand sparse position deltas,
+  gather by the exported triangle indices and compare against the source
+  expression basis in the same quad corner order as `validate-gnm.py`.
+  Names, order and deltas matched exactly for all 105,972 corners per channel.
+- Compare the editable mesh with a static export at the initial weights,
+  after zeroing the selected weights and after changing one weight. Include
+  a negative signed Head weight and an unselected expression. The largest
+  three.js vertex distance was below 0.00000004 m. Blender 4.3.2 preserved
+  the initial weights across all regions. The Khronos validator reported
+  zero errors and warnings. The [Godot import caveat](specs/gnm.md#export-a-rig-or-facial-blendshapes)
+  also applied to both original models.
+
 ### Workspace checks
 
 Save a named preset, vary one group, apply the preset and undo. Try
