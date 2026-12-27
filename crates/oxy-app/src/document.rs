@@ -27,6 +27,7 @@ pub struct Content {
 
 #[derive(Debug, Clone)]
 pub struct DocState {
+    gnm: Option<Arc<crate::gnm::Snapshot>>,
     pub params: Params,
     pub skin: [f32; 3],
     pub pose: usize,
@@ -40,7 +41,8 @@ pub struct DocState {
 
 impl PartialEq for DocState {
     fn eq(&self, o: &Self) -> bool {
-        self.params == o.params
+        self.gnm == o.gnm
+            && self.params == o.params
             && self.skin == o.skin
             && self.pose == o.pose
             && self.pose_offsets == o.pose_offsets
@@ -56,6 +58,7 @@ impl PartialEq for DocState {
 pub enum After {
     New,
     Open(PathBuf),
+    Gnm(PathBuf),
     Quit,
 }
 
@@ -65,6 +68,8 @@ pub enum PathDialog {
     SaveAs,
     Export,
     ImportOxb,
+    Gnm,
+    Relink,
 }
 
 type Avatar = (CharacterAsset, EmbeddedBase);
@@ -87,6 +92,7 @@ fn read_avatar(path: &Path) -> Result<Avatar, String> {
 }
 
 pub struct Session {
+    pub gnm_enabled: bool,
     pub history: History<DocState>,
     /// State at the last save/open (to know if there are unsaved changes).
     pub saved: DocState,
@@ -222,6 +228,7 @@ impl Editor {
             eprintln!("Skipping pose preset: {error}");
         }
         let mut s = Session {
+            gnm_enabled: crate::gnm::enabled(user_dir),
             history: History::new(self.snapshot_uncached(), 200),
             saved: self.snapshot_uncached(),
             path: None,
@@ -324,6 +331,7 @@ impl Editor {
 
     fn snapshot_uncached(&self) -> DocState {
         DocState {
+            gnm: self.gnm.snapshot.clone(),
             params: self.params.clone(),
             skin: self.skin,
             pose: self.pose,
@@ -369,6 +377,7 @@ impl Editor {
             }
         };
         DocState {
+            gnm: self.gnm.snapshot.clone(),
             params: self.params.clone(),
             skin: self.skin,
             pose: self.pose,
@@ -389,6 +398,14 @@ impl Editor {
 
     /// Put the editor into `state` (undo/redo, open, recover).
     pub fn restore(&mut self, state: &DocState) {
+        if let Some(snapshot) = &state.gnm {
+            self.asset
+                .mesh
+                .base
+                .positions
+                .clone_from(&snapshot.positions);
+        }
+        self.gnm.snapshot.clone_from(&state.gnm);
         self.params = state.params.clone();
         self.skin = state.skin;
         self.pose = state.pose.min(oxy_rig::pose::PRESETS.len() - 1);
@@ -473,6 +490,9 @@ impl Editor {
     }
 
     fn describe_change(&self, a: &DocState, b: &DocState) -> String {
+        if a.gnm != b.gnm {
+            return "GNM shape".into();
+        }
         if a.key != b.key {
             let (ma, mb) = (a.content.custom.len(), b.content.custom.len());
             let (aa, ab) = (a.content.accessories.len(), b.content.accessories.len());
@@ -540,10 +560,12 @@ impl Editor {
         self.status = format!("Redo: {label}");
     }
 
-    pub fn build_project(&mut self) -> Project {
+    pub fn build_project(&mut self) -> oxy_project::Result<Project> {
         let snap = self.snapshot();
         let mut p = Project::new(BaseRef::of(&self.asset));
-        if let Some(bundle) = &self.session().embedded_base {
+        if let Some(frame) = &snap.gnm {
+            p.embed_gnm(&self.asset, frame.recipe.clone())?;
+        } else if let Some(bundle) = &self.session().embedded_base {
             p.embed_base(bundle.clone());
         }
         p.set_params(&self.asset, &snap.params);
@@ -569,11 +591,18 @@ impl Editor {
         // Masks are derived. Take them from the fitted garments, which the
         // snapshot's cached content may not have refreshed.
         p.wardrobe = self.worn.iter().map(|w| w.to_entry()).collect();
-        p
+        Ok(p)
     }
 
     /// Save to `path` (atomically); updates title, recent files and the clean state.
     pub fn save_project(&mut self, path: &Path) -> bool {
+        if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("npz"))
+        {
+            self.status = "Choose an .oxyc project filename to protect the model".into();
+            return false;
+        }
         if is_avatar(path) {
             self.status = "Save as an .oxyc project to keep the original avatar file".into();
             return false;
@@ -583,7 +612,7 @@ impl Editor {
         } else {
             path.to_owned()
         };
-        match self.build_project().save(&path) {
+        match self.build_project().and_then(|p| p.save(&path)) {
             Ok(()) => {
                 let snap = self.snapshot();
                 let s = self.session_mut();
@@ -602,7 +631,12 @@ impl Editor {
         }
     }
 
-    fn replace_base(&mut self, asset: CharacterAsset, bundle: Option<EmbeddedBase>) {
+    fn replace_base(
+        &mut self,
+        asset: CharacterAsset,
+        bundle: Option<EmbeddedBase>,
+        recipe: Option<oxy_io::gnm::Recipe>,
+    ) {
         let mut session = self.session.take().expect("session initialised");
         let keep_home = session.embedded_base.is_none() && bundle.is_some();
         session.avatar_name = bundle.as_ref().map(|_| asset.meta.name.clone());
@@ -612,11 +646,18 @@ impl Editor {
         let mut next = Editor::new(asset, &session.user_dir);
         next.base_revision = self.base_revision.wrapping_add(1);
         next.bridge.launch = self.bridge.launch;
-        next.load_custom_morphs();
+        if let Some(recipe) = recipe {
+            next.gnm.snapshot = Some(Arc::new(crate::gnm::Snapshot {
+                recipe,
+                positions: next.asset.mesh.base.positions.clone(),
+            }));
+        } else {
+            next.load_custom_morphs();
+        }
         // Remove entities from the previous document even if this one is empty.
         next.accessories_dirty = true;
         next.clothing_dirty = true;
-        next.show_skeleton = session.has_embedded_base();
+        next.show_skeleton = session.has_embedded_base() && next.asset.rig.is_some();
         let previous = std::mem::replace(self, next);
         if keep_home {
             session.home_asset = Some(previous.asset);
@@ -626,7 +667,7 @@ impl Editor {
 
     fn restore_home_base(&mut self) {
         if let Some(asset) = self.session_mut().home_asset.take() {
-            self.replace_base(asset, None);
+            self.replace_base(asset, None, None);
         }
     }
 
@@ -645,8 +686,19 @@ impl Editor {
         s.since_autosave = 0.0;
     }
 
+    pub fn activate_gnm(&mut self, shape: oxy_io::gnm::Shape) -> Result<(), String> {
+        let mut asset = shape.template().clone();
+        asset.mesh.base.positions = shape.placed(&shape.neutral()).map_err(|e| e.to_string())?;
+        let bundle = EmbeddedBase::encode(&asset).map_err(|e| e.to_string())?;
+        self.replace_base(asset, Some(bundle), Some(shape.neutral()));
+        self.gnm.shape = Some(shape);
+        self.finish_open(None, vec![]);
+        self.status = "Opened GNM Shape 4.0".into();
+        Ok(())
+    }
+
     fn activate_avatar(&mut self, source: &Path, asset: CharacterAsset, bundle: EmbeddedBase) {
-        self.replace_base(asset, Some(bundle));
+        self.replace_base(asset, Some(bundle), None);
         self.finish_open(None, Vec::new());
         self.add_recent(source);
         self.status = format!("Opened {} as a rigged body", file_name(source));
@@ -654,6 +706,25 @@ impl Editor {
 
     /// Open a path synchronously before the editor window starts.
     pub fn open_path(&mut self, path: &Path) -> bool {
+        if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("npz"))
+        {
+            if !self.session().gnm_enabled {
+                self.status = "Enable GNM workspace in the Window menu first".into();
+                return false;
+            }
+            return match oxy_io::gnm::Shape::read(path)
+                .map_err(|e| e.to_string())
+                .and_then(|s| self.activate_gnm(s))
+            {
+                Ok(()) => true,
+                Err(e) => {
+                    self.status = e;
+                    false
+                }
+            };
+        }
         if !is_avatar(path) {
             return self.open_project(path);
         }
@@ -722,7 +793,7 @@ impl Editor {
     fn load_project_contents(&mut self, path: &Path) -> oxy_project::Result<Vec<String>> {
         let mut project = Project::load(path)?;
         if let Some((asset, bundle)) = project.embedded_asset()? {
-            self.replace_base(asset, Some(bundle));
+            self.replace_base(asset, Some(bundle), project.gnm.clone());
         } else {
             self.restore_home_base();
         }
@@ -747,6 +818,7 @@ impl Editor {
         }
         params.extend(project.params.iter().map(|(k, v)| (k.clone(), *v)));
         let state = DocState {
+            gnm: self.gnm.snapshot.clone(),
             params,
             skin: project.skin,
             pose: oxy_rig::pose::PRESETS
@@ -783,6 +855,7 @@ impl Editor {
     pub fn new_document(&mut self) {
         self.restore_home_base();
         let fresh = DocState {
+            gnm: None,
             params: self.asset.catalog.defaults(),
             skin: crate::editor::SKIN_TONES[2].1,
             pose: 0,
@@ -818,7 +891,7 @@ impl Editor {
 
     /// Run `after`, asking about unsaved changes first.
     pub fn request(&mut self, after: After) {
-        if self.session().avatar_import_running() {
+        if self.session().avatar_import_running() || self.gnm.loading() {
             return;
         }
         if self.has_unsaved_changes() {
@@ -831,6 +904,7 @@ impl Editor {
     pub fn perform(&mut self, after: After) {
         match after {
             After::New => self.new_document(),
+            After::Gnm(path) => self.load_gnm(path, false),
             After::Open(p) if is_avatar(&p) => self.begin_avatar_import(p),
             After::Open(p) => {
                 self.open_project(&p);
@@ -930,7 +1004,7 @@ pub fn session_system(
         let snap = editor.snapshot();
         if editor.session().autosaved.as_ref() != Some(&snap) {
             let path = editor.session().autosave_path();
-            if editor.build_project().save(&path).is_ok() {
+            if editor.build_project().and_then(|p| p.save(&path)).is_ok() {
                 editor.session_mut().autosaved = Some(snap);
             }
         }
@@ -1004,6 +1078,92 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn gnm_is_opt_in_and_survives_disable_undo_reopen_and_relink() {
+        use crate::ui::{RightMode, UiState};
+        let dir = tmp("gnm-project");
+        let mut ed = editor(&dir);
+        let mut ui = UiState::default();
+        let input = dir.join("local.npz");
+        crate::gnm_fixture::model(&input, "");
+        assert!(!ed.session().gnm_enabled);
+        assert!(!ed.open_path(&input));
+        assert!(!RightMode::visible(false, false).any(|m| m == RightMode::Gnm));
+        assert!(!ed.has_unsaved_changes());
+        ed.toggle_gnm(&mut ui);
+        assert!(editor(&dir).session().gnm_enabled);
+        assert!(ui.right_mode == RightMode::Gnm);
+        assert!(!ed.has_unsaved_changes());
+        assert!(ed.open_path(&input));
+        let original = ed.asset.mesh.base.positions.clone();
+        let mut recipe = ed.gnm.shape.as_ref().unwrap().neutral();
+        recipe.identity.insert("face_000".into(), -1.);
+        recipe.expression.insert("jaw_drop".into(), 0.25);
+        ed.edit_gnm(recipe.clone());
+        ed.commit_history();
+        let edited = ed.asset.mesh.base.positions.clone();
+        assert_ne!(original, edited);
+        let path = dir.join("model.oxyc");
+        assert!(!ed.save_project(&input));
+        assert!(ed.save_project(&path));
+        ed.toggle_gnm(&mut ui);
+        assert!(ui.right_mode == RightMode::Export);
+        assert!(!ed.has_unsaved_changes());
+        assert!(ed.gnm.shape.is_none());
+        ed.undo();
+        assert_eq!(ed.asset.mesh.base.positions, original);
+        ed.redo();
+        assert_eq!(ed.asset.mesh.base.positions, edited);
+        let renamed = dir.join("renamed.npz");
+        std::fs::rename(&input, &renamed).unwrap();
+        let mut restarted = editor(&dir);
+        assert!(!restarted.session().gnm_enabled);
+        assert!(restarted.open_project(&path));
+        assert!(restarted.gnm.shape.is_none());
+        assert_eq!(restarted.asset.mesh.base.positions, edited);
+        let mut project = restarted.build_project().unwrap();
+        assert_eq!(project.version, 3);
+        assert_eq!(project.gnm.as_ref(), Some(&recipe));
+        project.version = 2;
+        assert!(Project::from_json(&project.to_json()).is_err());
+        restarted.toggle_gnm(&mut ui);
+        restarted.load_gnm(renamed, true);
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while restarted.gnm.loading() && std::time::Instant::now() < end {
+            restarted.poll_gnm();
+            std::thread::yield_now();
+        }
+        assert!(restarted.gnm.shape.is_some(), "{}", restarted.status);
+        assert_eq!(restarted.asset.mesh.base.positions, edited);
+        restarted.new_document();
+        assert!(!restarted.gnm.active());
+        assert_eq!(restarted.asset.meta.name, "tetra");
+        assert!(restarted.session().gnm_enabled);
+    }
+
+    #[test]
+    fn gnm_failed_or_cancelled_load_preserves_document() {
+        let dir = tmp("gnm-cancel");
+        let input = dir.join("bad.npz");
+        crate::gnm_fixture::model(&input, "basis");
+        let mut ed = editor(&dir);
+        let mut ui = crate::ui::UiState::default();
+        ed.toggle_gnm(&mut ui);
+        ed.set("nose", 0.5);
+        let before = ed.snapshot();
+        ed.request(After::Gnm(input.clone()));
+        assert!(ed.session().confirm.is_some());
+        ed.resolve_confirm(None);
+        assert!(!ed.gnm.loading());
+        assert!(!ed.open_path(&input));
+        assert_eq!(ed.snapshot(), before);
+        ed.load_gnm(input, false);
+        ed.toggle_gnm(&mut ui);
+        ed.poll_gnm();
+        assert!(!ed.gnm.loading());
+        assert_eq!(ed.snapshot(), before);
     }
 
     #[test]
@@ -1094,7 +1254,7 @@ mod tests {
         assert!(!restarted.has_unsaved_changes());
 
         let autosave = restarted.session().autosave_path();
-        restarted.build_project().save(&autosave).unwrap();
+        restarted.build_project().unwrap().save(&autosave).unwrap();
         let mut recovered = editor(&dir);
         recovered.resolve_recover(true);
         assert_eq!(recovered.asset.mesh.base.vertex_count(), 3);
@@ -1419,6 +1579,7 @@ mod tests {
 
         // An autosave left behind is offered at the next start.
         ed.build_project()
+            .unwrap()
             .save(&ed.session().autosave_path())
             .unwrap();
         let mut next = editor(&dir);

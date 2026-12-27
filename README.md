@@ -46,6 +46,23 @@ project from the Flatpak data folder manually in native OxyBrush.
 
 You need a Vulkan driver. The v0.0.3-alpha tar.gz and AppImage need glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 and later).
 
+## Optional GNM Shape workspace (unreleased)
+
+Enable **Window → GNM workspace**, choose a local [GNM Shape 4.0 archive](https://huggingface.co/google/gnm-v4/tree/main/v4_0)
+and adjust Identity or Expression. Use Head or OpenXR Head for a standalone
+head, or Body (preview) for a whole character. The workspace is off by
+default. OxyBrush, Python and network access are unnecessary.
+
+Save an .oxyc v3 project to keep the controls and mesh. Older releases
+cannot read it. You can reopen and export a static GLB while the workspace
+is disabled. Re-enable and relink the original file to edit. See the
+[workflow and limitations](docs/specs/gnm.md) and [licences](assets/LICENSES.md).
+
+```sh
+oxy gnm info /path/to/gnm_head.npz --channels
+oxy gnm export /path/to/gnm_head.npz head.glb --expression lower_face_region_000=0.5
+```
+
 ## Quick start
 
 ```sh

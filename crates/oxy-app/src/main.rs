@@ -20,6 +20,10 @@ mod commands;
 mod document;
 mod editor;
 mod file_dialog;
+mod gnm;
+#[cfg(test)]
+#[path = "../../oxy-io/tests/support/gnm.rs"]
+mod gnm_fixture;
 mod look;
 #[cfg(target_os = "macos")]
 mod native_menu;
@@ -209,6 +213,13 @@ fn export(mut state: ResMut<UiState>, mut editor: ResMut<Editor>) {
         return;
     };
     let ed = &mut *editor;
+    if ed.gnm.active() {
+        ed.status = match oxy_io::gnm::export(&ed.asset, &path) {
+            Ok(()) => format!("Exported static mesh to {}", path.display()),
+            Err(e) => format!("Export failed: {e}"),
+        };
+        return;
+    }
     let (accessories, worn, hidden) = ed.clothing_export();
     let opts = ed.export_options();
     let result = (|| {
@@ -387,6 +398,8 @@ fn main() -> ExitCode {
 
     let base_revision = editor.base_revision;
     let imported_base = editor.session().has_embedded_base();
+    let gnm = editor.gnm.active();
+    let editing = editor.session().gnm_enabled;
     let use_pose = args.pose_tab || imported_base;
     App::new()
         .insert_resource(ClearColor(Color::srgb(
@@ -424,7 +437,9 @@ fn main() -> ExitCode {
                     .map(|path| (path, Default::default())),
                 ..Default::default()
             },
-            right_mode: if args.export_tab {
+            right_mode: if gnm && editing && !args.export_tab {
+                ui::RightMode::Gnm
+            } else if gnm || args.export_tab {
                 ui::RightMode::Export
             } else if args.material_tab {
                 ui::RightMode::Material

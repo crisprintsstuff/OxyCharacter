@@ -6,6 +6,13 @@ development branch. Publishing a version starts the build for its GitHub Release
 
 ## [Unreleased]
 
+### Added
+
+- Optional GNM Shape 4.0 workspace, off by default. Edit local Head, OpenXR
+  Head and Body preview models, save a source-independent mesh with relinkable
+  controls, and export static GLB. Only GNM projects require .oxyc v3.
+- Inspect and export local models with `oxy gnm info` and `oxy gnm export`.
+
 ## [0.0.3-alpha] — 2026-12-09
 
 ### Changed

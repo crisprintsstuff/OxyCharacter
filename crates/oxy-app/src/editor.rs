@@ -19,6 +19,7 @@ pub struct Category {
 #[derive(Resource)]
 pub struct Editor {
     pub asset: CharacterAsset,
+    pub gnm: crate::gnm::Workspace,
     pub base_revision: u64,
     pub params: Params,
     pub categories: Vec<Category>,
@@ -115,6 +116,7 @@ impl Editor {
             .unwrap_or_default();
         Self {
             asset,
+            gnm: Default::default(),
             base_revision: 0,
             params,
             categories,

@@ -1,6 +1,6 @@
 # OxyCharacter roadmap
 
-**Last updated:** 2026-12-09 (v0.0.3-alpha, Oxy family window chrome, native macOS menu bar, and main-thread file choosers) · **Version:** 0.0.3-alpha
+**Last updated:** 2026-12-27 (unreleased optional GNM workspace) · **Version:** 0.0.3-alpha
 
 Status of each milestone, what's left, and what comes next. Design and
 algorithms behind them are in [PLAN.md](PLAN.md); decisions in [adr/](adr/).
@@ -24,6 +24,11 @@ Legend: ✅ done · 🚧 in progress · ⏳ planned · ❔ needs a decision
 | M8+ | Stretch: photo-to-head, cloth preview, scripting, USD | ⏳ |
 
 ## Character authoring
+
+The optional [GNM workspace](specs/gnm.md) supports local v4.0 shape
+editing and static export in development. Verify original archives and
+packaged builds before release. Body rigging, materials, wardrobe and
+sculpt transfer remain follow-ups in [ADR 0022](adr/0022-optional-gnm-workspace.md).
 
 [Shape capture and parity gaps](specs/capture-shape-morph.md) tracks
 body shaping, wardrobe authoring and production export. The Morph workspace
@@ -207,7 +212,7 @@ Photo-to-head fitting, cloth simulation preview, USD. (Scripting landed early as
 - **Breast/cup and proportion targets** that depend on body type are not
   imported yet.
 - **Releases.** v0.0.1-alpha is published, but its Linux packages need
-  glibc 2.43; v0.0.2-alpha (prepared, tagged by the maintainer) rebuilds
+  glibc 2.43; v0.0.2-alpha and v0.0.3-alpha are published and build
   them on Ubuntu 24.04 (glibc 2.39). Older distributions are not supported.
   Installers were exercised on the GitHub runners by the release pull
   requests' dry-runs. The editor GUI was smoked under Linux lavapipe

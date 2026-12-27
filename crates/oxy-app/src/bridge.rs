@@ -241,6 +241,10 @@ impl Editor {
     /// Write the current character to a new `.oxb`, start watching it and
     /// (optionally) open it in OxyBrush.
     pub fn send_to_oxybrush(&mut self, channel: BrushChannel) {
+        if self.gnm.active() {
+            self.status = "OxyBrush transfer is unavailable for GNM".into();
+            return;
+        }
         let seconds = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
@@ -281,6 +285,10 @@ impl Editor {
 
     /// Read an `.oxb` and prepare the import dialog.
     pub fn open_oxb(&mut self, path: &Path) {
+        if self.gnm.active() {
+            self.status = "OxyBrush transfer is unavailable for GNM".into();
+            return;
+        }
         let scene = match oxy_io::oxb::load(path) {
             Ok(s) => s,
             Err(e) => {

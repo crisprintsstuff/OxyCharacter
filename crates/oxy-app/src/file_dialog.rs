@@ -38,7 +38,10 @@ impl DialogLocation {
     /// Text shown in the typed-path dialog. Import starts empty (a directory
     /// is not a file); the others suggest a full path.
     pub fn typed_text(&self, kind: PathDialog) -> String {
-        if kind == PathDialog::ImportOxb {
+        if matches!(
+            kind,
+            PathDialog::ImportOxb | PathDialog::Gnm | PathDialog::Relink
+        ) {
             String::new()
         } else {
             self.full_path().display().to_string()
@@ -53,6 +56,7 @@ impl PathDialog {
             PathDialog::SaveAs => "Save project as",
             PathDialog::Export => "Export glTF",
             PathDialog::ImportOxb => "Import OxyBrush file",
+            PathDialog::Gnm | PathDialog::Relink => "Choose GNM Shape model",
         }
     }
 
@@ -62,6 +66,7 @@ impl PathDialog {
             PathDialog::SaveAs => "Save",
             PathDialog::Export => "Export",
             PathDialog::ImportOxb => "Open",
+            PathDialog::Gnm | PathDialog::Relink => "Open",
         }
     }
 
@@ -70,6 +75,7 @@ impl PathDialog {
             PathDialog::Open | PathDialog::SaveAs => "oxyc",
             PathDialog::Export => "glb",
             PathDialog::ImportOxb => "oxb",
+            PathDialog::Gnm | PathDialog::Relink => "npz",
         }
     }
 
@@ -78,6 +84,7 @@ impl PathDialog {
             PathDialog::Open | PathDialog::SaveAs => "OxyCharacter project",
             PathDialog::Export => "glTF binary",
             PathDialog::ImportOxb => "OxyBrush project",
+            PathDialog::Gnm | PathDialog::Relink => "GNM Shape 4.0",
         }
     }
 
@@ -93,6 +100,7 @@ impl PathDialog {
             PathDialog::SaveAs => "OxyCharacter project (.oxyc):",
             PathDialog::Export => "glTF binary (.glb):",
             PathDialog::ImportOxb => "OxyBrush project (.oxb):",
+            PathDialog::Gnm | PathDialog::Relink => "Local GNM Shape 4.0 file (.npz)",
         }
     }
 
@@ -102,6 +110,7 @@ impl PathDialog {
             PathDialog::SaveAs => "Choose where to save the project…",
             PathDialog::Export => "Choose where to export the .glb…",
             PathDialog::ImportOxb => "Choose an OxyBrush .oxb file…",
+            PathDialog::Gnm | PathDialog::Relink => "Choose a GNM model…",
         }
     }
 }
@@ -150,6 +159,10 @@ pub fn location_for(
                 file_name: format!("{stem}.glb"),
             }
         }
+        PathDialog::Gnm | PathDialog::Relink => DialogLocation {
+            directory: user_dir.into(),
+            file_name: String::new(),
+        },
         PathDialog::ImportOxb => {
             let sent = user_dir.join("oxybrush");
             DialogLocation {
@@ -451,6 +464,12 @@ fn apply(ed: &mut Editor, kind: PathDialog, path: PathBuf, export_path: &mut Opt
         }
         PathDialog::Export => *export_path = Some(path),
         PathDialog::ImportOxb => ed.open_oxb(&path),
+        PathDialog::Gnm => {
+            if ed.session().gnm_enabled {
+                ed.request(After::Gnm(path))
+            }
+        }
+        PathDialog::Relink => ed.load_gnm(path, true),
     }
 }
 
@@ -518,6 +537,7 @@ pub fn draw_typed(ctx: &egui::Context, ed: &mut Editor, export_path: &mut Option
                 egui::TextEdit::singleline(&mut s.path_input)
                     .desired_width(460.0)
                     .hint_text(match kind {
+                        PathDialog::Gnm | PathDialog::Relink => "/path/to/gnm_head.npz",
                         PathDialog::ImportOxb => "/path/to/sculpt.oxb",
                         PathDialog::Export => "exports/character.glb",
                         _ => "/path/to/character.oxyc",

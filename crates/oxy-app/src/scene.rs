@@ -135,7 +135,12 @@ pub fn setup(
         ..default()
     });
 
-    let orbit = Orbit::full_body(1.7);
+    let orbit = if editor.gnm.active() {
+        let (lo, hi) = oxy_io::makehuman::bounds(&editor.asset.mesh.base.positions);
+        Orbit::full_body(hi.y - lo.y)
+    } else {
+        Orbit::full_body(1.7)
+    };
     commands.spawn((ViewportCamera, Camera3d::default(), orbit.transform()));
     commands.insert_resource(orbit);
 
@@ -191,7 +196,15 @@ pub fn update_character(
     let (mesh_handle, mat_handle) = *query;
     if let Some(mut mat) = materials.get_mut(&mat_handle.0) {
         // Textured skin carries the tone itself.
-        let c = if mat.base_color_texture.is_some() {
+        let alpha = if editor.gnm.active() {
+            AlphaMode::Mask(0.5)
+        } else {
+            AlphaMode::Opaque
+        };
+        if mat.alpha_mode != alpha {
+            mat.alpha_mode = alpha;
+        }
+        let c = if editor.gnm.active() || mat.base_color_texture.is_some() {
             Color::WHITE
         } else {
             let [r, g, b] = editor.skin;
@@ -222,7 +235,16 @@ pub fn update_character(
             .filter(|w| w.abs() >= oxy_mesh::WEIGHT_EPSILON)
             .count();
         // Morphed, floor-standing body + joints, then the selected pose.
-        let mut ev = ed.asset.evaluate_full(&ed.params);
+        let mut ev = if let Some(frame) = &ed.gnm.snapshot {
+            oxy_io::Evaluated {
+                body: frame.positions.clone(),
+                aux: vec![],
+                joints: vec![],
+                ground_offset: 0.,
+            }
+        } else {
+            ed.asset.evaluate_full(&ed.params)
+        };
         if !ed.expression.units.is_empty() {
             let face = ed.face_shapes(&ev.body);
             face.apply_expression(&ed.expression, &mut ev.body);
@@ -231,7 +253,12 @@ pub fn update_character(
         height.0 = hi.y - lo.y;
         let rest_normals = ed.asset.mesh.base.compute_normals(&ev.body);
         let (pos, normals) = ed.apply_pose(&ev, &rest_normals);
-        ed.update_eyes(&ev);
+        if ed.gnm.active() {
+            ed.eyes.clear();
+            ed.eyes_dirty = true;
+        } else {
+            ed.update_eyes(&ev);
+        }
         let (pos, normals) = match &ed.asset.render {
             Some(r) => {
                 let (p, n) = (r.gather(&pos), r.gather(&normals));
@@ -276,6 +303,16 @@ pub fn update_character(
     }
 
     if ed.highlight_dirty {
+        if let (true, Some(render)) = (ed.gnm.active(), &ed.asset.render) {
+            let colors: Vec<_> = render
+                .uvs
+                .iter()
+                .map(|uv| oxy_io::gnm::tile_color(uv[0] as usize))
+                .collect();
+            mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
+            ed.highlight_dirty = false;
+            return;
+        }
         let n = ed.asset.mesh.base.vertex_count();
         let mut amount = vec![0.0f32; n];
         if let Some(id) = &ed.hovered {

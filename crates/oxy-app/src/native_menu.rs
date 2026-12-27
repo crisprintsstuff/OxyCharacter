@@ -66,6 +66,8 @@ struct Snapshot {
     symmetric: bool,
     modified: bool,
     mode: RightMode,
+    gnm_enabled: bool,
+    gnm_active: bool,
     shelf: bool,
     inspector: bool,
     skeleton: bool,
@@ -84,6 +86,8 @@ impl Snapshot {
             symmetric: ed.symmetry,
             modified: ed.modified_only,
             mode: state.right_mode,
+            gnm_enabled: ed.session().gnm_enabled,
+            gnm_active: ed.gnm.active(),
             shelf: !state.shelf_collapsed,
             inspector: !state.inspector_collapsed,
             skeleton: ed.show_skeleton,
@@ -268,21 +272,23 @@ impl NativeMenu {
             )),
         );
         let _ = file.append(&PredefinedMenuItem::separator());
-        self.item(
-            &file,
-            "Send to OxyBrush",
-            Command::SendToOxyBrush(BrushChannel::Stable),
-        );
-        self.item(
-            &file,
-            "Send to OxyBrush Beta",
-            Command::SendToOxyBrush(BrushChannel::Beta),
-        );
-        self.item(
-            &file,
-            "Import OxyBrush file (.oxb)…",
-            Command::Dialog(PathDialog::ImportOxb),
-        );
+        if !snapshot.gnm_active {
+            self.item(
+                &file,
+                "Send to OxyBrush",
+                Command::SendToOxyBrush(BrushChannel::Stable),
+            );
+            self.item(
+                &file,
+                "Send to OxyBrush Beta",
+                Command::SendToOxyBrush(BrushChannel::Beta),
+            );
+            self.item(
+                &file,
+                "Import OxyBrush file (.oxb)…",
+                Command::Dialog(PathDialog::ImportOxb),
+            );
+        }
         self.item(
             &file,
             "Export glTF (.glb)…",
@@ -305,26 +311,27 @@ impl NativeMenu {
             snapshot.redo.is_some(),
             None,
         );
-        let _ = edit.append(&PredefinedMenuItem::separator());
-        self.item(&edit, "Reset all morphs", Action::ResetAll);
-        self.item(&edit, "Randomize", Action::Randomize);
-        self.check(
-            &edit,
-            "Symmetric editing",
-            Action::Symmetry,
-            snapshot.symmetric,
-            true,
-        );
-        self.check(
-            &edit,
-            "Show modified only",
-            Action::Modified,
-            snapshot.modified,
-            true,
-        );
-
+        if !snapshot.gnm_active {
+            let _ = edit.append(&PredefinedMenuItem::separator());
+            self.item(&edit, "Reset all morphs", Action::ResetAll);
+            self.item(&edit, "Randomize", Action::Randomize);
+            self.check(
+                &edit,
+                "Symmetric editing",
+                Action::Symmetry,
+                snapshot.symmetric,
+                true,
+            );
+            self.check(
+                &edit,
+                "Show modified only",
+                Action::Modified,
+                snapshot.modified,
+                true,
+            );
+        }
         let mode = Submenu::new("Mode", true);
-        for workspace in RightMode::ALL {
+        for workspace in RightMode::visible(snapshot.gnm_enabled, snapshot.gnm_active) {
             self.check(
                 &mode,
                 workspace.label(),
@@ -345,7 +352,7 @@ impl NativeMenu {
             snapshot.can_show_skeleton,
         );
 
-        let plugins = Submenu::new("Plugins", true);
+        let plugins = Submenu::new("Plugins", !snapshot.gnm_active);
         for (name, path) in &snapshot.plugins {
             self.item_with(
                 &plugins,
@@ -383,6 +390,13 @@ impl NativeMenu {
             &PredefinedMenuItem::bring_all_to_front(None),
             &PredefinedMenuItem::separator(),
         ]);
+        self.check(
+            &window,
+            "GNM workspace",
+            Command::ToggleGnm,
+            snapshot.gnm_enabled,
+            true,
+        );
         self.check(&window, "Shelf", Command::Shelf, snapshot.shelf, true);
         self.check(
             &window,
