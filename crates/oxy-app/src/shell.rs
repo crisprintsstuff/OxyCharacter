@@ -1095,7 +1095,11 @@ fn upper_card(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState, scroll: b
 
 fn lower_card(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState, scroll: bool) {
     let mode = state.right_mode;
-    ui.label(RichText::new("Properties").strong().size(12.5).color(TEXT));
+    if mode == RightMode::Export && ed.gnm.active() {
+        crate::gnm::export_filter(ui, ed);
+    } else {
+        ui.label(RichText::new("Properties").strong().size(12.5).color(TEXT));
+    }
     ui.add_space(2.0);
     if mode == RightMode::Morph {
         let title = if ed.search.trim().is_empty() {
@@ -1108,7 +1112,7 @@ fn lower_card(ui: &mut egui::Ui, ed: &mut Editor, state: &mut UiState, scroll: b
     }
     inspector_section(ui, "inspector-properties", mode, scroll, |ui| match mode {
         RightMode::Gnm => crate::gnm::controls(ui, ed),
-        RightMode::Export if ed.gnm.active() => crate::gnm::export_button(ui, ed),
+        RightMode::Export if ed.gnm.active() => crate::gnm::export_controls(ui, ed),
         RightMode::Morph => ui::morph_sliders(ui, ed),
         RightMode::Material => ui::material_properties(ui, ed, state.material_section),
         RightMode::Face => ui::face_properties(ui, ed),

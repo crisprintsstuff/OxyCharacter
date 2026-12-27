@@ -21,11 +21,15 @@ The editor and the CLI do not download it. See
 | egui built-in fallback fonts | Shipped inside epaint 0.36 (not copied into this repo) | Hack: MIT. Ubuntu Light: Ubuntu Font License 1.0. Noto Emoji: SIL OFL 1.1 | Monospace digits and glyphs Roboto does not cover. Not redistributed by us | 2026-11-09 |
 | GNM reader test geometry | Original two-card fixture built in memory by the test code | MIT OR Apache-2.0 | Synthetic coordinates and coefficients only. No external model data in the distribution. | 2026-12-27 |
 
-Body rig tests generate original joints and weights in code. The
-maintainer-approved local comparison used the Apache-2.0 Google Body
-v4.0 archive (SHA-256
-`262c7a3ff1a3b28926b3b251324a58c465eace7a8d1950c9da28f41db3556353`).
-Neither the archive nor derived examples are distributed.
+Body rig tests generate original joints and weights in code. The maintainer
+approved the following Google Shape v4.0 archives for local comparisons.
+All archives and derived examples stay outside Git and release packages.
+
+| Local reference | SHA-256 |
+|---|---|
+| Body | `262c7a3ff1a3b28926b3b251324a58c465eace7a8d1950c9da28f41db3556353` |
+| Head | `89bfb586614cf9baf7afbbe552877d6e96ea9d1877117fb8d01ebca0b0a2fc44` |
+| OpenXR Head | `92b12b276fa9612c529ff58ff68847691ba31ec3551f498f8f7e32a5dc544229` |
 
 The optional GNM importer reads files supplied by the user. Google's
 [v4 model card](https://huggingface.co/google/gnm-v4) lists Apache-2.0.

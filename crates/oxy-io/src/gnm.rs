@@ -280,10 +280,35 @@ pub fn tile_color(tile: usize) -> [f32; 4] {
     }
 }
 
+/// Enough for the entire v4.0 OpenXR Head expression set.
+pub const MAX_BLENDSHAPES: usize = 68;
+
+#[derive(Default)]
+pub struct ExportOptions {
+    pub rigged: bool,
+    pub blendshapes: std::collections::BTreeSet<String>,
+}
+
+impl ExportOptions {
+    pub fn editable(&self) -> bool {
+        self.rigged || !self.blendshapes.is_empty()
+    }
+}
+
 /// Export each populated tile with local UVs so single-tile readers can
 /// distinguish the eye layers, mouth and skin. No starter materials or rig.
 pub fn export(asset: &CharacterAsset, path: &Path) -> Result<()> {
-    use crate::gltf::{write_glb_scene, ExportMesh};
+    write_scene(asset, &asset.mesh.base.positions, None, &[], path)
+}
+
+fn write_scene(
+    asset: &CharacterAsset,
+    positions: &[Vec3],
+    skin: Option<(crate::gltf::ExportSkeleton<'_>, &[oxy_rig::Influence])>,
+    targets: &[(&Channel, f32)],
+    path: &Path,
+) -> Result<()> {
+    use crate::gltf::{write_glb_scene, ExportMesh, ExportMorph};
     let base = &asset.mesh.base;
     let render = asset
         .render
@@ -292,7 +317,7 @@ pub fn export(asset: &CharacterAsset, path: &Path) -> Result<()> {
     if !render.matches(base) {
         return Err(invalid("inconsistent UV mesh"));
     }
-    let normals = base.compute_normals(&base.positions);
+    let normals = base.compute_normals(positions);
     let names = [
         "Skin",
         "Left eye",
@@ -322,12 +347,19 @@ pub fn export(asset: &CharacterAsset, path: &Path) -> Result<()> {
         .filter(|(_, t)| !t.is_empty())
         .map(|(i, t)| {
             let r = RenderMesh::from_corners(t);
-            (i, r.gather(&base.positions), r.gather(&normals), r)
+            let influences = skin.as_ref().map(|(_, weights)| r.gather(weights));
+            (i, r.gather(positions), r.gather(&normals), influences, r)
         })
         .collect();
-    let meshes: Vec<_> = parts
+    // Bound the dense arrays before allocating them, including seam splits.
+    let vertices: usize = parts.iter().map(|(_, p, ..)| p.len()).sum();
+    if targets.len() * vertices * size_of::<Vec3>() > 64 * 1024 * 1024 {
+        return Err(invalid("blendshapes exceed 64 MiB, select fewer channels"));
+    }
+    let mut meshes: Vec<_> = parts
         .iter()
-        .map(|(i, p, n, r)| ExportMesh {
+        .map(|(i, p, n, influences, r)| ExportMesh {
+            skin: influences.as_deref(),
             name: names[*i],
             positions: p,
             normals: n,
@@ -338,7 +370,23 @@ pub fn export(asset: &CharacterAsset, path: &Path) -> Result<()> {
             ..Default::default()
         })
         .collect();
+    for &(channel, weight) in targets {
+        let mut deltas = vec![Vec3::ZERO; positions.len()];
+        for &(i, delta) in &channel.offsets {
+            deltas[i as usize] = delta;
+        }
+        for (mesh, (.., r)) in meshes.iter_mut().zip(&parts) {
+            mesh.morphs.push(ExportMorph {
+                name: &channel.name,
+                weight,
+                deltas: r.gather(&deltas),
+            });
+        }
+    }
     let mut bytes = Vec::new();
-    write_glb_scene(&meshes, None, &[], &mut bytes)?;
+    write_glb_scene(&meshes, skin.as_ref().map(|(s, _)| s), &[], &mut bytes)?;
+    if bytes.len() > 96 * 1024 * 1024 {
+        return Err(invalid("GLB exceeds 96 MiB, select fewer channels"));
+    }
     crate::oxb::write_new_atomic(path, &bytes)
 }

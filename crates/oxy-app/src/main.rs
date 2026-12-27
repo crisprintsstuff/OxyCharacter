@@ -215,8 +215,13 @@ fn export(mut state: ResMut<UiState>, mut editor: ResMut<Editor>) {
     };
     let ed = &mut *editor;
     if ed.gnm.active() {
-        ed.status = match oxy_io::gnm::export(&ed.asset, &path) {
-            Ok(()) => format!("Exported static mesh to {}", path.display()),
+        let kind = if ed.gnm.export.editable() {
+            "editable GLB"
+        } else {
+            "static mesh"
+        };
+        ed.status = match ed.export_gnm(&path) {
+            Ok(()) => format!("Exported {kind} to {}", path.display()),
             Err(e) => format!("Export failed: {e}"),
         };
         return;

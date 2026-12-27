@@ -23,7 +23,7 @@ pub struct Recipe {
 pub struct Channel {
     pub name: String,
     pub range: RangeInclusive<f32>,
-    offsets: Vec<(u32, Vec3)>,
+    pub(super) offsets: Vec<(u32, Vec3)>,
 }
 
 /// Immutable local basis data. Identity channels precede expression channels.
@@ -152,6 +152,63 @@ impl Shape {
         }
         Ok(weights)
     }
+    /// Expression channels in source order, independent of identity.
+    pub fn expressions(&self) -> &[Channel] {
+        &self.channels[self.identity_count..]
+    }
+
+    /// Bake identity and unselected expressions. Keep the selected channels
+    /// in bind space so readers can change their weights before skinning.
+    pub fn export_editable(
+        &self,
+        recipe: &Recipe,
+        pose: &BodyPose,
+        options: &super::ExportOptions,
+        path: &Path,
+    ) -> Result<()> {
+        let mut weights = self.weights(recipe)?;
+        if !options.editable() || options.blendshapes.len() > super::MAX_BLENDSHAPES {
+            return Err(invalid("select a rig or up to 68 expression channels"));
+        }
+        // Preserve the current ground plane even if a selected delta moves
+        // the lowest point. Changing weights in a GLB never recentres it.
+        let (_, floor) = self.grounded(&weights);
+        let mut targets = Vec::new();
+        for (channel, weight) in self
+            .expressions()
+            .iter()
+            .zip(&mut weights[self.identity_count..])
+        {
+            if options.blendshapes.contains(&channel.name) {
+                targets.push((channel, *weight));
+                *weight = 0.;
+            }
+        }
+        if targets.len() != options.blendshapes.len() {
+            return Err(invalid("unknown expression blendshape"));
+        }
+        let mut positions = self.blend(&weights);
+        for v in &mut positions {
+            v.y -= floor;
+        }
+        let skin = if options.rigged {
+            let body = self
+                .body
+                .as_ref()
+                .ok_or_else(|| invalid("rigged export requires a Body rig"))?;
+            let skeleton =
+                body.skeleton(&positions, &weights[..self.identity_count], pose, floor)?;
+            Some((skeleton, body.rig.skin.as_slice()))
+        } else if !pose.is_empty() {
+            return Err(invalid(
+                "include the Body rig or reset the pose to export blendshapes",
+            ));
+        } else {
+            None
+        };
+        super::write_scene(&self.template, &positions, skin, &targets, path)
+    }
+
     /// Ground bodies on their feet. Keep head placement fixed at neutral
     /// so an expression that lowers the chin cannot move the entire mesh.
     pub fn placed(&self, recipe: &Recipe) -> Result<Vec<Vec3>> {

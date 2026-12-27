@@ -121,6 +121,10 @@ applying a single edit. Group, page, search and clay preview are transient.
 bone-aligned rotation for the Body control skeleton. Pose after evaluating
 the shaped surface. Save the posed result with its named rotations in v4.
 Static export and offline recovery both use that exact surface.
+[ADR 0024](adr/0024-gnm-editable-export.md) uses the linked archive for
+optional editable GLBs. Gather the Body skin and selected expression
+deltas through each tile's seam map. Preserve the current pose with local
+joint transforms and the selected expressions with default morph weights.
 
 ## 3. Core algorithms (our own designs)
 

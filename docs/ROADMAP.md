@@ -1,6 +1,6 @@
 # OxyCharacter roadmap
 
-**Last updated:** 2026-12-27 (GNM Body posing, unreleased) · **Version:** 0.0.3-alpha
+**Last updated:** 2026-12-27 (GNM export verification, unreleased) · **Version:** 0.0.3-alpha
 
 Status of each milestone, what's left, and what comes next. Design and
 algorithms behind them are in [PLAN.md](PLAN.md); decisions in [adr/](adr/).
@@ -27,9 +27,11 @@ Legend: ✅ done · 🚧 in progress · ⏳ planned · ❔ needs a decision
 
 The optional [GNM workspace](specs/gnm.md) supports local v4.0 shape
 editing, presets, identity variations and [64-joint Body posing](adr/0023-gnm-body.md).
-Static export bakes the current pose. The Body reference check covers
-control-joint skinning. Head archive checks and packaged builds remain
-release checks. Next steps include editable rig export, twist helpers,
+[Editable GLB export](adr/0024-gnm-editable-export.md) keeps the Body rig
+and selected expression targets, including OpenXR Head channels. Static
+export remains the default. Local comparisons passed for all three original
+v4.0 archives, including [all Head expression deltas](TESTING.md#editable-gnm-export).
+Packaged builds remain a release check. Next steps include twist helpers,
 materials, wardrobe and sculpt transfer under [ADR 0022](adr/0022-optional-gnm-workspace.md).
 
 [Shape capture and parity gaps](specs/capture-shape-morph.md) tracks

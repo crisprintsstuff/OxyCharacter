@@ -4,7 +4,7 @@
 //! oxy import-makehuman <makehuman/data dir> <out.oxyb>
 //! oxy info <bundle.oxyb>
 //! oxy gnm info <model.npz> [--channels]
-//! oxy gnm export <model.npz> <out.glb> [--report] [--identity name=value] [--expression name=value] [--rotate joint=x,y,z]
+//! oxy gnm export <model.npz> <out.glb> [--report] [--identity name=value] [--expression name=value] [--rotate joint=x,y,z] [--rigged] [--blendshape name ... | --openxr]
 //! oxy inspect-cc <native file>
 //! oxy extract-cc-rig <avatar.ccAvatar> <rigged.oxyb>
 //! oxy extract-cc-body <avatar.ccAvatar> <body.oxyb>
@@ -46,7 +46,7 @@ fn load(path: &str) -> Result<CharacterAsset, String> {
 
 fn gnm(args: &[&str]) -> Result<(), String> {
     use oxy_io::gnm;
-    const USAGE:&str = "usage: oxy gnm info <model.npz> [--channels] | oxy gnm export <model.npz> <out.glb> [--report] [--identity name=value] [--expression name=value] [--rotate joint=x,y,z]";
+    const USAGE:&str = "usage: oxy gnm info <model.npz> [--channels] | oxy gnm export <model.npz> <out.glb> [--report] [--identity name=value] [--expression name=value] [--rotate joint=x,y,z] [--rigged] [--blendshape name ... | --openxr]";
     match args {
         ["info", path, "--channels"] => {
             let shape = gnm::Shape::read(path.as_ref()).map_err(|e| e.to_string())?;
@@ -78,15 +78,42 @@ fn gnm(args: &[&str]) -> Result<(), String> {
             println!("Quads per UV tile (1001–1007): {regions:?}");
         }
         ["export", path, out, opts @ ..] => {
-            let report = opts.first() == Some(&"--report");
-            let opts = if report { &opts[1..] } else { opts };
-            if !opts.len().is_multiple_of(2) {
-                return Err(USAGE.into());
-            }
+            let mut report = false;
+            let mut export = gnm::ExportOptions::default();
             let mut pose = gnm::BodyPose::new();
             let shape = gnm::Shape::read(path.as_ref()).map_err(|e| e.to_string())?;
             let mut recipe = shape.neutral();
-            for &[kind, assignment] in opts.as_chunks::<2>().0 {
+            let mut args = opts.iter().copied();
+            while let Some(kind) = args.next() {
+                match kind {
+                    "--report" => {
+                        report = true;
+                        continue;
+                    }
+                    "--rigged" => {
+                        export.rigged = true;
+                        continue;
+                    }
+                    "--openxr" => {
+                        if recipe.variant != "openxr_head" || !export.blendshapes.is_empty() {
+                            return Err(
+                                "--openxr requires OpenXR Head and replaces --blendshape".into()
+                            );
+                        }
+                        export
+                            .blendshapes
+                            .extend(shape.expressions().iter().map(|c| c.name.clone()));
+                        continue;
+                    }
+                    _ => {}
+                }
+                let assignment = args.next().ok_or(USAGE)?;
+                if kind == "--blendshape" {
+                    if !export.blendshapes.insert(assignment.to_owned()) {
+                        return Err(format!("duplicate blendshape {assignment}"));
+                    }
+                    continue;
+                }
                 if kind == "--rotate" {
                     gnm::add_rotation(&mut pose, assignment).map_err(|e| e.to_string())?;
                     continue;
@@ -102,10 +129,16 @@ fn gnm(args: &[&str]) -> Result<(), String> {
                     value.parse().map_err(|_| "expected numeric weight")?,
                 );
             }
-            let mut asset = shape.template().clone();
             let frame = shape.posed(&recipe, &pose).map_err(|e| e.to_string())?;
-            asset.mesh.base.positions = frame.positions;
-            gnm::export(&asset, out.as_ref()).map_err(|e| e.to_string())?;
+            if export.editable() {
+                shape
+                    .export_editable(&recipe, &pose, &export, out.as_ref())
+                    .map_err(|e| e.to_string())?;
+            } else {
+                let mut asset = shape.template().clone();
+                asset.mesh.base.positions = frame.positions;
+                gnm::export(&asset, out.as_ref()).map_err(|e| e.to_string())?;
+            }
             if report {
                 let joints: std::collections::BTreeMap<_, _> = shape
                     .bones()
@@ -118,7 +151,12 @@ fn gnm(args: &[&str]) -> Result<(), String> {
                     serde_json::json!({"joints":joints,"four_weight_error_m":frame.four_weight_error})
                 );
             } else {
-                println!("Wrote static mesh to {out}");
+                let kind = if export.editable() {
+                    "editable GLB"
+                } else {
+                    "static mesh"
+                };
+                println!("Wrote {kind} to {out}");
             }
         }
         _ => return Err(USAGE.into()),
@@ -709,5 +747,43 @@ fn main() -> ExitCode {
             eprintln!("error: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+#[path = "../../oxy-io/tests/support/gnm.rs"]
+mod gnm_fixture;
+
+#[cfg(test)]
+mod tests {
+    use super::{gnm, gnm_fixture};
+
+    #[test]
+    fn gnm_cli_openxr_selects_native_expressions_only() {
+        let file = std::env::temp_dir().join(format!("oxy-cli-gnm-{}.npz", std::process::id()));
+        let output = file.with_extension("glb");
+        let export = |options: &[&str]| {
+            let mut args = vec!["export", file.to_str().unwrap(), output.to_str().unwrap()];
+            args.extend_from_slice(options);
+            gnm(&args)
+        };
+        gnm_fixture::variant_model(&file, "head", "");
+        assert!(export(&["--openxr"]).is_err());
+        assert!(export(&["--blendshape", "blink", "--blendshape", "blink"]).is_err());
+        gnm_fixture::model(&file, "");
+        assert!(export(&["--blendshape", "blink", "--openxr"]).is_err());
+        assert!(!output.exists());
+        export(&["--expression", "blink=0.5", "--openxr", "--report"]).unwrap();
+        let bytes = std::fs::read(&output).unwrap();
+        std::fs::remove_file(output).unwrap();
+        std::fs::remove_file(file).unwrap();
+        let len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        let doc: serde_json::Value = serde_json::from_slice(&bytes[20..20 + len]).unwrap();
+        let mesh = &doc["meshes"][0];
+        assert_eq!(
+            mesh["extras"]["targetNames"],
+            serde_json::json!(["jaw_drop", "blink", "smile"])
+        );
+        assert_eq!(mesh["weights"], serde_json::json!([0.0, 0.5, 0.0]));
     }
 }

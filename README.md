@@ -58,8 +58,12 @@ save a named combination of both control lists under **Presets**.
 **Clay preview** shows the form in one colour without changing the export.
 
 For Body, open **GNM → Pose**, select a joint and adjust its local angles.
-**Show skeleton** displays the 64 control joints. The static GLB bakes the
-pose into the mesh. Save as .oxyc to keep the editable controls. Posed
+**Show skeleton** displays the 64 control joints. In **Export**, keep the
+default static mesh or select **Include Body rig** to keep the pose editable.
+Choose up to 68 expression blendshapes by name on any linked model.
+**All OpenXR** selects the full set on OpenXR Head.
+
+Save as .oxyc to keep the original controls. Posed
 Bodies use v4 and all other GNM projects use v3. Editors that only
 understand v3 cannot open a posed Body. You can reopen and export a static GLB while the workspace
 is disabled. Re-enable and relink the original file to edit. See the
@@ -67,7 +71,8 @@ is disabled. Re-enable and relink the original file to edit. See the
 
 ```sh
 oxy gnm info /path/to/gnm_head.npz --channels
-oxy gnm export /path/to/gnm_body.npz bent.glb --rotate right_elbow=60,0,0
+oxy gnm export /path/to/gnm_body.npz bent.glb --rotate right_elbow=60,0,0 --rigged
+oxy gnm export /path/to/gnm_openxr_head.npz face.glb --openxr
 oxy gnm export /path/to/gnm_head.npz head.glb --expression lower_face_region_000=0.5
 ```
 
